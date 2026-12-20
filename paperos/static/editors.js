@@ -239,28 +239,56 @@ function text(doc, box, changed) {
   } })));
 }
 
-const NAMES = { table: "Table", diagram: "Diagram", math: "Equations", chart: "Chart", text: "Text" };
+const NAMES = { table: "Table", diagram: "Diagram", math: "Equations", chart: "Chart", text: "Text", image: "Photo" };
+const KEEP = [["reading", "Keep the reading"], ["photo", "Keep the photo"], ["both", "Keep both"]];
+
+// Cuts one region out of the photo shown next to the result.
+function cutOut({ x, y, w, h }) {
+  const photo = document.querySelector("#photo"), pad = 0.02;
+  const left = Math.max(0, x - pad), top = Math.max(0, y - pad);
+  const width = Math.min(1, x + w + pad) - left, height = Math.min(1, y + h + pad) - top;
+  const canvas = make("canvas", { width: Math.ceil(width * photo.naturalWidth), height: Math.ceil(height * photo.naturalHeight) });
+  canvas.getContext("2d").drawImage(photo, -left * photo.naturalWidth, -top * photo.naturalHeight);
+  return canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
+}
 
 // Every part keeps its own editor and its own downloads.
 function mixed(doc, box, changed, partDownloads) {
   const sections = doc.parts.map((part) => {
     const title = make("h2");
     const content = make("div", { className: "content" });
+    const kept = make("div", { className: "kept" });
+    const showKept = () => {
+      content.hidden = part.show === "photo";
+      kept.replaceChildren(...(part.show === "reading" ? [] : [
+        ...(part.note ? [make("p", { className: "note unsure", textContent: part.note })] : []),
+        make("img", { src: `data:image/jpeg;base64,${part.picture}`, alt: "This part of your photo" })]));
+    };
+    const keep = part.type !== "image" && (part.box || part.picture) ? [choice(KEEP, part.show, (value) => {
+      part.show = value;
+      part.note = ""; // the user has compared them and decided
+      if (value !== "reading") part.picture ||= cutOut(part.box);
+      showKept();
+      changed();
+    })] : [];
+    if (keep[0]) keep[0].ariaLabel = "Keep";
+    const own = partDownloads(part, () => doc.parts.indexOf(part) + 1);
     const section = make("section", { className: "part" },
-      make("div", { className: "bar" }, title,
+      make("div", { className: "bar" }, title, ...keep,
         small("Move up", "\u2191", () => move(part, -1)),
         small("Move down", "\u2193", () => move(part, 1)),
         small("Delete part", "\u00d7", () => { doc.parts = doc.parts.filter((p) => p !== part); arrange(); changed(); })),
-      content,
-      make("div", { className: "tools" }, make("span", { className: "hint", textContent: "Only this part:" }),
-        ...partDownloads(part, () => doc.parts.indexOf(part) + 1)));
-    editors[part.type](part, content, changed);
+      kept, content,
+      ...(own.length ? [make("div", { className: "tools" }, make("span", { className: "hint", textContent: "Only this part:" }), ...own)] : []));
+    editors[part.type]?.(part, content, changed);
+    showKept();
     return { part, section, title };
   });
   function move(part, step) {
     const from = doc.parts.indexOf(part), to = from + step;
     if (to < 0 || to >= doc.parts.length) return;
     doc.parts.splice(to, 0, ...doc.parts.splice(from, 1));
+    part.beside = false; // from now on the order counts, not the place on paper
     arrange();
   }
   function arrange() {

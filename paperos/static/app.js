@@ -32,7 +32,7 @@ async function read(file, kind) {
   state.file = file;
   URL.revokeObjectURL($("#busy-photo").src);
   $("#busy-photo").src = URL.createObjectURL(file);
-  $("#busy-text").textContent = "Reading your page. This takes a few seconds.";
+  $("#busy-text").textContent = "Reading your page. This takes a few seconds, up to half a minute for a mixed page.";
   view("busy");
   const form = new FormData();
   form.append("file", file);
@@ -95,7 +95,8 @@ async function save(doc, format, button, suffix) {
     });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(await answer.blob());
-    link.download = `${state.file.name.replace(/\.[^.]*$/, "")}${suffix}.${format}`;
+    const extension = answer.headers.get("Content-Disposition").match(/\.(\w+)"/)[1]; // LaTeX with photos is a zip
+    link.download = `${state.file.name.replace(/\.[^.]*$/, "")}${suffix}.${extension}`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
   } catch (error) {

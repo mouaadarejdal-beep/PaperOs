@@ -25,7 +25,7 @@ def main(argv=None) -> int:
         fmt = formats.get(output.suffix.lower().lstrip("."))
         if not fmt:
             raise ReaderError(f"A {doc.type} can be saved as: {', '.join(formats)}.")
-        fmt.write(doc, output)
+        output = fmt.write(doc, output) or output
     except (ReaderError, ExportError, OSError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1

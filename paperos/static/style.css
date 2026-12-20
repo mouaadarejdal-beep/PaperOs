@@ -103,3 +103,6 @@ figure img { display: block; max-width: 100%; max-height: calc(100vh - 100px); m
 .part > .bar button { padding: 3px 10px; }
 .part > .tools { align-items: center; flex-wrap: wrap; }
 .part > .tools .hint { margin: 0; }
+.kept:not(:empty) { margin-bottom: 12px; }
+.kept img { display: block; max-width: 100%; max-height: 360px; border: 1px solid var(--rule); border-radius: 6px; }
+.kept .note { margin: 0 0 8px; padding: 4px 10px; border-radius: 6px; font-size: 14px; }

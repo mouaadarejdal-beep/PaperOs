@@ -1,28 +1,29 @@
 """Make a phone photo easier to read: upright, evenly lit, reasonable size."""
 from pathlib import Path
-from typing import Union
+from typing import Optional, Union
 
 import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
 MAX_SIDE = 2048
+DETAIL_SIDE = 4096  # for zooming in on one region
 
 
-def clean_image(source: Union[str, Path, Image.Image]) -> Image.Image:
+def clean_image(source: Union[str, Path, Image.Image], max_side: int = MAX_SIDE) -> Image.Image:
     image = source if isinstance(source, Image.Image) else Image.open(source)
     image = ImageOps.exif_transpose(image)
     if image.mode in ("RGBA", "LA", "P"):
         image = image.convert("RGBA")
         image = Image.alpha_composite(Image.new("RGBA", image.size, "white"), image)
     image = image.convert("RGB")
-    image.thumbnail((MAX_SIDE, MAX_SIDE), Image.LANCZOS)
+    image.thumbnail((max_side, max_side), Image.LANCZOS)
     return _even_light(image)
 
 
-def straighten(image: Image.Image) -> Image.Image:
+def straighten(image: Image.Image, tilt: Optional[float] = None) -> Image.Image:
     """Undo a small tilt, measured on the long, almost horizontal lines of the page (ruled paper, axes, boxes)."""
-    tilt = find_tilt(image)
+    tilt = find_tilt(image) if tilt is None else tilt
     if abs(tilt) < 0.3:
         return image
     return image.rotate(tilt, resample=Image.BICUBIC, expand=True, fillcolor="white")

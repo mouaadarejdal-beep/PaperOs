@@ -30,7 +30,7 @@ def add_to(doc, text: Text) -> None:
 def _new_numbering(doc) -> int:
     """Word continues one numbering through the whole file unless each list gets its own, starting at 1."""
     definitions = doc.part.numbering_part.element
-    used = doc.styles["List Number"].element.pPr.numPr.numId.val
+    used = doc.part.document.styles["List Number"].element.pPr.numPr.numId.val
     abstract = definitions.num_having_numId(used).abstractNumId.val
     new = definitions.add_num(abstract)
     new.add_lvlOverride(0).add_startOverride(1)

@@ -31,6 +31,7 @@ _PREAMBLE = r"""\documentclass[11pt]{article}
 \fi
 \usepackage{amsmath,amssymb}
 \usepackage{multirow}
+\usepackage{graphicx}
 \usepackage{tikz,pgfplots}
 \pgfplotsset{compat=1.16}
 \setlength{\parindent}{0pt}
@@ -52,6 +53,16 @@ def _tex(s: str) -> str:
             return f"\\{_SYMBOLS[c]}{{}}" if _SYMBOLS[c].startswith("text") else f"$\\{_SYMBOLS[c]}$"
         return _ESCAPES.get(c, c)
     return "".join(map(one, " ".join(s.split())))
+
+
+def picture(name: str, share: float, note: str) -> str:
+    caption = f"\\textit{{{_tex(note)}}}\\\\[4pt]\n" if note else ""
+    return f"\\begin{{center}}\n{caption}\\includegraphics[width={share:.2f}\\linewidth]{{{name}}}\n\\end{{center}}"
+
+
+def side_by_side(columns: list[tuple[float, str]]) -> str:
+    boxes = [f"\\begin{{minipage}}[t]{{{share * 0.96:.3f}\\linewidth}}\n{body}\n\\end{{minipage}}" for share, body in columns]
+    return "\\hfill\n".join(boxes)
 
 
 def text(t: Text) -> str:
@@ -121,9 +132,9 @@ class _Canvas:
         self.parts.append(f"\\node[ink,anchor=base,inner sep=0pt] at ({x:.1f},{y:.1f}) {{{_tex(line)}}};")
 
 
-def diagram(d: Diagram) -> str:
+def diagram(d: Diagram, width: float = 450) -> str:
     x0, y0, x1, y1 = diagrams.bounds(d)
-    scale = min(0.6, 450 / (x1 - x0), 620 / (y1 - y0))
+    scale = min(0.6, width / (x1 - x0), 620 / (y1 - y0))
     canvas = _Canvas(scale)
     diagrams.draw(d, canvas)
     size = diagrams.FONT_SIZE * scale
@@ -137,7 +148,7 @@ def chart(c: Chart) -> str:
     ticks = ",".join(str(i) for i in range(len(rows)))
     options = ["width=0.85\\linewidth", "height=7cm", f"title={{{_tex(c.title)}}}", f"xlabel={{{_tex(c.x_label)}}}",
                f"ylabel={{{_tex(c.y_label)}}}", f"xtick={{{ticks}}}",
-               "xticklabels={" + ",".join(f"{{{_tex(str(r[0]))}}}" for r in rows) + "}", "legend pos=outer north east"]
+               "xticklabels={" + ",".join(f"{{{_tex(str(r[0]))}}}" for r in rows) + "}", "legend style={at={(0.5,-0.28)},anchor=north,legend columns=-1}"]
     if c.kind == "bar":
         options += ["ybar", "ymin=0" if all((v or 0) >= 0 for r in rows for v in r[1:]) else "", "enlarge x limits=0.2",
                     f"bar width={min(24, 220 / max(1, len(rows) * len(c.series))):.0f}pt"]

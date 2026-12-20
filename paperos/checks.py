@@ -5,12 +5,14 @@ A model's own confidence is not enough: it reports 1.0 on digits it got wrong.
 import math
 import re
 from concurrent.futures import ThreadPoolExecutor
+from typing import Optional
 
 from PIL import Image
 
 from paperos.latex import canonical
 from paperos.model import Chart, Diagram, Document, Look, Math, Node, Table, Text
 from paperos.reader import Reader, ReaderError
+from paperos.regions import combine, keep_photos
 from paperos.values import parse_value
 
 DOUBTFUL = 0.5
@@ -27,17 +29,28 @@ class CheckedReader:
         except ReaderError:
             return self.second.look(image)
 
-    def read(self, image: Image.Image, kind: str) -> Document:
+    def _find(self, image: Image.Image) -> list[Document]:
+        for reader in (self.first, self.second):
+            try:
+                return reader.find(image) if hasattr(reader, "find") else []
+            except ReaderError:
+                pass
+        return []  # the two reads also say where things are, only less precisely
+
+    def read(self, image: Image.Image, kind: str, detail: Optional[Image.Image] = None) -> Document:
+        """`detail` is a sharper copy of the image, to zoom in on the regions of a mixed page."""
+        found = self._find(image) if kind == "mixed" else []
         with ThreadPoolExecutor(2) as pool:
-            jobs = [(r, pool.submit(r.read, image, kind)) for r in (self.first, self.second)]
+            jobs = [(r, pool.submit(r.read, image, kind, *([found] if found else []))) for r in (self.first, self.second)]
         answers, problem = [], None
         for reader, job in jobs:
             try:
-                answers.append((getattr(reader, "rank", 0), job.result()))
+                answers.append((getattr(reader, "rank", 0), job.result(), reader))
             except ReaderError as e:
                 problem = problem or e
         # When the reads differ, the one from the better model is kept (and the difference highlighted).
-        docs = [doc for _, doc in sorted(answers, key=lambda a: a[0])]
+        answers.sort(key=lambda a: a[0])
+        docs = [doc for _, doc, _ in answers]
         if not docs:
             raise problem
         best = docs[0]
@@ -49,7 +62,11 @@ class CheckedReader:
                 for doc in docs:
                     doc.warnings.append("One of the two models was busy, so the same one read the photo twice. "
                                         "Check this result more carefully.")
-        if len(docs) > 1:
+        in_regions = best.type == "mixed" and any(p.box for p in best.parts)
+        if in_regions:
+            reader = answers[0][2]
+            combine(best, docs[1] if len(docs) > 1 else None, detail or image, getattr(reader, "zoom", reader.read), found)
+        elif len(docs) > 1:
             best = _compare(*docs)
         for part in best.parts or [best]:
             wrong = check_totals(part.table) if part.table else None
@@ -59,6 +76,8 @@ class CheckedReader:
         for part in best.parts:  # the page shows its warnings in one place
             best.warnings += [w for w in part.warnings if w not in best.warnings]
             part.warnings = []
+        if in_regions:
+            keep_photos(best, detail or image)
         return best
 
 
@@ -122,7 +141,9 @@ def _compare_tables(a: Document, b: Document) -> Document:
 
 def _compare_charts(doc: Document, other: Chart) -> None:
     mine = doc.chart
-    if [_same(c) for c in mine.categories] != [_same(c) for c in other.categories] or len(mine.series) != len(other.series):
+    blank = len(mine.categories) == len(other.categories) and not (any(mine.categories) and any(other.categories))
+    # Bars without names on paper: one read leaves them blank, the other numbers them.
+    if (not blank and [_same(c) for c in mine.categories] != [_same(c) for c in other.categories]) or len(mine.series) != len(other.series):
         for s in mine.series:
             for p in s.points:
                 p.confidence = DOUBTFUL

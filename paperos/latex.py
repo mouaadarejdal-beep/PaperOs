@@ -38,6 +38,7 @@ def to_mathml(latex: str) -> str:
 def canonical(latex: str) -> str:
     """Same string for formulas that only differ in how they are typed."""
     s = clean_latex(latex)
+    s = re.sub(r"\\(?:left|right)\s*([<>])", lambda m: r"\langle " if m[1] == "<" else r"\rangle ", s)  # LaTeX's shorthand
     s = re.sub(r"\\(left|right|[bB]igg?[lrm]?)(?![a-zA-Z])", "", s)
     s = re.sub(r"\\(quad|qquad|displaystyle|limits)(?![a-zA-Z])|\\[,;:! ]|~", " ", s)
     s = re.sub(r"\\[dt]frac(?![a-zA-Z])", r"\\frac", s)

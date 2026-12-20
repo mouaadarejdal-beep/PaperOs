@@ -63,8 +63,7 @@ PAGE = mixed(TEXT, maths(r"E = \frac{1}{2} m v^2", MATRIX), DIAGRAM, CHART, SPAN
 
 def save(doc, folder, fmt):
     path = folder / f"page.{fmt}"
-    FORMATS["mixed"][fmt].write(doc, path)
-    return path
+    return FORMATS["mixed"][fmt].write(doc, path) or path
 
 
 def test_model():
@@ -230,7 +229,10 @@ def test_live_handwritten_notes(tmp_path):
     print([p.type for p in doc.parts], words, formulas, doc.warnings)
     assert "faraday" in words and "convention" in words
     assert any("frac" in f and "Phi" in f for f in formulas) and any("iint" in f for f in formulas)
-    assert any(p.type == "diagram" for p in doc.parts)
+    # Both sketches, each from its own place: a wrong box once cut out the page header instead.
+    sketches = [p.box for p in doc.parts if p.type in ("image", "diagram")]
+    for x, y in ((0.67, 0.45), (0.78, 0.59)):
+        assert any(b.x <= x <= b.x + b.w and b.y <= y <= b.y + b.h for b in sketches), sketches
     export_all(doc, tmp_path)
 
 
@@ -239,5 +241,5 @@ def test_live_handwritten_notes(tmp_path):
 def test_live_flowchart_next_to_a_chart(name, tmp_path):
     _, doc = read_photo(SAMPLES / "diagrams" / name)
     print([p.type for p in doc.parts], [c.chart.model_dump() for c in doc.parts if c.chart], doc.warnings)
-    assert {"diagram", "chart"} <= {p.type for p in doc.parts}
+    assert sorted(p.type for p in doc.parts if p.type != "text") == ["chart", "diagram", "diagram"]
     export_all(doc, tmp_path)

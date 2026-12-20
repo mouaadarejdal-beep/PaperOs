@@ -58,6 +58,7 @@ def test_word_equation_structure(latex, want):
 def test_canonical_ignores_spelling_but_not_meaning():
     assert canonical(r"e^{i \pi}+1=0") == canonical(r"$$ e^{i\pi} + 1 = 0 $$")
     assert canonical(r"\left|\psi(t)\right\rangle") == canonical(r"|\psi(t)\rangle")
+    assert canonical(r"\left|\psi(t)\right> = \left<a\right|") == canonical(r"|\psi(t)\rangle = \langle a|")
     assert canonical(r"\dfrac{1}{3}x^{2}") == canonical(r"\frac{1}{3} x^2")
     assert canonical("x^2") != canonical("x_2") and canonical("x+1") != canonical("x-1")
 

@@ -1,6 +1,6 @@
 """The middle JSON: the only thing readers produce and exporters consume."""
 import re
-from typing import Annotated, Literal, Optional
+from typing import Annotated, Literal, Optional, Union
 
 from pydantic import AfterValidator, BaseModel, Field, field_validator
 
@@ -152,9 +152,18 @@ class Look(BaseModel):
     turns: int = Field(0, description="Quarter turns counter-clockwise that make the writing upright")
 
 
+class Box(BaseModel):
+    """A place on the photo, as fractions of its width and height."""
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+    w: float = Field(gt=0, le=1)
+    h: float = Field(gt=0, le=1)
+
+
 class Document(BaseModel):
-    """`type` says which one of the other fields is filled. A mixed page has parts, in reading order."""
-    type: Kind
+    """`type` says which one of the other fields is filled. A mixed page has parts, in reading order.
+    A part of type "image" has no reading, only a picture."""
+    type: Union[Kind, Literal["image"]]
     table: Optional[Table] = None
     diagram: Optional[Diagram] = None
     math: Optional[Math] = None
@@ -162,6 +171,13 @@ class Document(BaseModel):
     text: Optional[Text] = None
     parts: list["Document"] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    # Only for the parts of a mixed page:
+    box: Optional[Box] = None
+    color: Optional[Str] = Field(None, description="Colour of the ink, when it was recognised")
+    picture: str = Field("", pattern=r"^[A-Za-z0-9+/=]*$", description="This region of the photo, a JPEG in base64")
+    show: Literal["reading", "photo", "both"] = Field("reading", description="What exports and the review page contain")
+    note: Str = Field("", description="Warning printed with the picture")
+    beside: bool = Field(True, description="Off once the user moved the part: it no longer sits next to others")
 
     @field_validator("parts")
     @classmethod
@@ -171,7 +187,7 @@ class Document(BaseModel):
         return parts
 
     def is_empty(self) -> bool:
-        return not ((self.table and self.table.rows) or (self.diagram and self.diagram.nodes)
+        return not (self.picture or (self.table and self.table.rows) or (self.diagram and self.diagram.nodes)
                     or (self.math and self.math.equations) or (self.text and self.text.blocks)
                     or (self.chart and self.chart.categories and self.chart.series)
                     or any(not p.is_empty() for p in self.parts))

@@ -38,7 +38,7 @@ AI models sometimes misread a digit and sound sure about it. So PaperOS reads ev
 
 This catches most mistakes, not all: if both models make the same one, nothing is highlighted. Compare important numbers with the photo. Chart values are measured on the drawing, so they are estimates.
 
-Your photos are sent to Google's Gemini API to be read. PaperOS itself stores nothing.
+Your photos are sent to Google's Gemini API to be read. PaperOS itself writes nothing to disk: it only remembers the last answers in memory until you stop it, so that the same photo is not sent twice.
 
 ## A 3-minute demo
 
@@ -56,6 +56,8 @@ A read usually takes 3 to 15 seconds, longer when Gemini is busy. The free Gemin
 .venv\Scripts\python -m pytest -m "not live"     # fast, no API calls
 .venv\Scripts\python -m pytest -m live -n 3      # reads the photos in samples/ with Gemini
 ```
+
+On a mixed page, PaperOS first finds the regions, then reads tables, charts and diagrams again from close by. Sketches it cannot redraw, and parts it is not sure about, are kept as a photo with a note, in the review page and in the file you download. You choose per part: keep the reading, the photo, or both. LaTeX then comes as a .zip with the photos inside.
 
 PDFs of mixed pages, and of equations with matrices, are made by the Edge or Chrome on your computer.
 

@@ -22,6 +22,9 @@ h1 {{ font-size: 19pt; line-height: 1.25; margin: 0 0 10pt; break-after: avoid; 
 p, ul, ol {{ margin: 0 0 9pt; }}
 math {{ font-size: 15pt; margin: 12pt 0; break-inside: avoid; }}
 figure {{ margin: 14pt 0; text-align: center; break-inside: avoid; }}
+.row {{ display: grid; gap: 0 8mm; align-items: start; }}
+figure img {{ max-width: 100%; max-height: 220mm; }}
+figcaption {{ color: #b45309; font-style: italic; margin-bottom: 4pt; }}
 figure svg {{ max-width: 100%; max-height: 220mm; height: auto; }}
 table {{ border-collapse: collapse; margin: 14pt 0; }}
 td, th {{ border: 1px solid #555; padding: 4pt 8pt; text-align: left; }}

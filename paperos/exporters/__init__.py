@@ -1,6 +1,6 @@
 """One exporter per output format. Exporters only see the middle JSON (paperos.model)."""
 from pathlib import Path
-from typing import Callable, NamedTuple
+from typing import Callable, NamedTuple, Optional
 
 from paperos.exporters import chart, diagram, math, page, table, text
 from paperos.exporters.errors import ExportError  # noqa: F401
@@ -9,7 +9,7 @@ from paperos.model import Document
 
 class Format(NamedTuple):
     label: str
-    write: Callable[[Document, Path], None]
+    write: Callable[[Document, Path], Optional[Path]]  # returns the real path when it had to pick another extension
 
 
 # For each document type, the formats that make sense for it. The id is the file extension.
