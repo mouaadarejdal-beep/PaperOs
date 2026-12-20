@@ -28,7 +28,7 @@ class Fake:
     def __init__(self, answer):
         self.answer = answer
 
-    def read(self, image, kind=None):
+    def read(self, image, kind):
         if isinstance(self.answer, Exception):
             raise self.answer
         return self.answer
@@ -36,7 +36,7 @@ class Fake:
 
 def read(first, second):
     wrap = lambda x: x if isinstance(x, Exception) else doc(x)
-    return CheckedReader(Fake(wrap(first)), Fake(wrap(second))).read(IMAGE)
+    return CheckedReader(Fake(wrap(first)), Fake(wrap(second))).read(IMAGE, "table")
 
 
 def test_agreement_flags_nothing():

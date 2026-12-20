@@ -1,4 +1,5 @@
-"""Table -> Excel."""
+"""Table -> Excel, CSV."""
+import csv
 from pathlib import Path
 
 from openpyxl import Workbook
@@ -37,3 +38,8 @@ def to_xlsx(table: Table, path: Path) -> None:
     for c, width in widths.items():
         ws.column_dimensions[get_column_letter(c + 1)].width = min(60, max(10, width + 3))
     wb.save(path)
+
+
+def to_csv(table: Table, path: Path) -> None:
+    with open(path, "w", newline="", encoding="utf-8-sig") as f:  # the BOM makes Excel read accents
+        csv.writer(f).writerows([parse_value(t).value for t in row] for row in table.grid())

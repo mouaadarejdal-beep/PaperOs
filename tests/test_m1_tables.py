@@ -84,9 +84,9 @@ def test_cleanup_evens_out_shadow():
     assert out[50, 300] - out[201, 300] > 80, "ink should stay dark"
 
 
-def test_cli_with_fake_reader(tmp_path, monkeypatch):
+def test_cli_with_fake_reader(tmp_path, fake_reader):
     doc = Document(type="table", table=Table(rows=[[Cell(text="x"), Cell(text="2")]]))
-    monkeypatch.setattr("paperos.cli.get_reader", lambda: type("R", (), {"read": lambda s, i, kind=None: doc})())
+    fake_reader(doc)
     out = tmp_path / "r.xlsx"
     sample = SAMPLES / "tables" / next(iter(TABLES))
     assert main([str(sample), "-o", str(out)]) == 0

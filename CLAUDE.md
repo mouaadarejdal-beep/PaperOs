@@ -11,9 +11,10 @@ PaperOS turns a photo of paper (diagrams, equations, charts, tables, text) into 
 ```
 py -3.12 -m venv .venv; .venv\Scripts\python -m pip install -r requirements-dev.txt
 .venv\Scripts\python -m pytest -m "not live"          # offline tests, seconds
-.venv\Scripts\python -m pytest -m live -n 2           # reads samples/ with the real Gemini API
+.venv\Scripts\python -m pytest -m live -n 4           # reads samples/ with the real Gemini API
 .venv\Scripts\python -m pytest tests/test_m1_tables.py -k parse_value   # a single test
 .venv\Scripts\python -m paperos photo.jpg -o table.xlsx
+.venv\Scripts\python -m paperos serve                  # web app on http://127.0.0.1:8000
 ```
 
 `GEMINI_API_KEY` goes in `.env` (ignored by git). Without it live tests are skipped, which means image reading is untested. `GEMINI_MODELS` overrides the comma-separated list of models, tried in order when one is busy.

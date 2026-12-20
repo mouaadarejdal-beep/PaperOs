@@ -4,11 +4,10 @@ A model's own confidence is not enough: it reports 1.0 on digits it got wrong.
 """
 import re
 from concurrent.futures import ThreadPoolExecutor
-from typing import Optional
 
 from PIL import Image
 
-from paperos.model import Document, Table
+from paperos.model import Document, Look, Table
 from paperos.reader import Reader, ReaderError
 from paperos.values import parse_value
 
@@ -20,7 +19,13 @@ class CheckedReader:
     def __init__(self, first: Reader, second: Reader):
         self.first, self.second = first, second
 
-    def read(self, image: Image.Image, kind: Optional[str] = None) -> Document:
+    def look(self, image: Image.Image) -> Look:
+        try:
+            return self.first.look(image)
+        except ReaderError:
+            return self.second.look(image)
+
+    def read(self, image: Image.Image, kind: str) -> Document:
         with ThreadPoolExecutor(2) as pool:
             jobs = [pool.submit(r.read, image, kind) for r in (self.first, self.second)]
         docs, problem = [], None

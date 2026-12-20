@@ -46,12 +46,20 @@ class Table(BaseModel):
         return out
 
 
-class Answer(BaseModel):
-    """What an AI reader is asked to fill in."""
-    type: Literal["table"]
+Kind = Literal["diagram", "math", "chart", "table", "text"]
+
+
+class Look(BaseModel):
+    """First glance at a photo, before reading it."""
+    type: Kind
+    turns: int = Field(0, description="Quarter turns counter-clockwise that make the writing upright")
+
+
+class Document(BaseModel):
+    """`type` says which one of the other fields is filled."""
+    type: Kind
     table: Optional[Table] = None
-
-
-class Document(Answer):
-    """An answer plus what PaperOS found out about it."""
     warnings: list[str] = Field(default_factory=list)
+
+    def is_empty(self) -> bool:
+        return not (self.table and self.table.rows)

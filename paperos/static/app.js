@@ -1,0 +1,134 @@
+import { editors } from "./editors.js";
+
+const $ = (selector) => document.querySelector(selector);
+const state = { file: null, doc: null, turn: 0 };
+
+function view(name) {
+  document.body.dataset.view = name;
+  $("#again").hidden = name === "start";
+}
+
+function showError(message) {
+  $("#error").textContent = message || "";
+  $("#error").hidden = !message;
+}
+
+async function ask(url, options) {
+  let answer;
+  try {
+    answer = await fetch(url, options);
+  } catch {
+    throw new Error("PaperOS is not answering. Check that it is still running.");
+  }
+  if (answer.ok) return answer;
+  const body = await answer.json().catch(() => ({}));
+  throw new Error(typeof body.detail === "string" ? body.detail : "Something went wrong. Try again.");
+}
+
+async function read(file, kind) {
+  const turn = ++state.turn; // a newer photo makes older answers irrelevant
+  const before = document.body.dataset.view === "work" ? "work" : "start";
+  showError();
+  state.file = file;
+  URL.revokeObjectURL($("#busy-photo").src);
+  $("#busy-photo").src = URL.createObjectURL(file);
+  $("#busy-text").textContent = "Reading your page. This takes a few seconds.";
+  view("busy");
+  const form = new FormData();
+  form.append("file", file);
+  if (kind) form.append("kind", kind);
+  try {
+    const { image, document: doc, formats } = await (await ask("/api/read", { method: "POST", body: form })).json();
+    if (turn !== state.turn) return;
+    state.doc = doc;
+    $("#photo").src = image;
+    showDocument(formats);
+    view("work");
+  } catch (error) {
+    if (turn !== state.turn) return;
+    if (state.doc) $("#kind").value = state.doc.type;
+    view(before);
+    showError(error.message);
+  }
+}
+
+function showDocument(formats) {
+  const { doc } = state;
+  $("#kind").value = doc.type;
+  $("#warnings").replaceChildren(...doc.warnings.map((text) => {
+    const li = document.createElement("li");
+    li.textContent = text;
+    return li;
+  }));
+  $("#review").replaceChildren();
+  editors[doc.type](doc, $("#review"), showDoubts);
+  showDoubts();
+  $("#exports").replaceChildren("Download as", ...formats.map(({ id, label }) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.format = id;
+    button.textContent = label;
+    button.onclick = () => save(id, button);
+    return button;
+  }));
+}
+
+function showDoubts() {
+  const count = $("#review").querySelectorAll(".unsure").length;
+  $("#doubts").textContent = count ? `${count} to check` : "";
+}
+
+async function save(format, button) {
+  document.activeElement?.blur(); // commits the edit in progress
+  showError();
+  button.disabled = true;
+  try {
+    const answer = await ask(`/api/export/${format}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(state.doc),
+    });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(await answer.blob());
+    link.download = `${state.file.name.replace(/\.[^.]*$/, "")}.${format}`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+  } catch (error) {
+    showError(error.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function reset() {
+  state.turn++;
+  state.doc = null;
+  showError();
+  view("start");
+}
+
+const input = $("input[type=file]");
+input.onchange = () => {
+  const [file] = input.files;
+  input.value = ""; // so that the same file can be chosen again
+  if (file) read(file);
+};
+const drop = $("#drop");
+addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+addEventListener("dragleave", (e) => { if (!e.relatedTarget) drop.classList.remove("over"); });
+addEventListener("drop", (e) => {
+  e.preventDefault();
+  drop.classList.remove("over");
+  if (e.dataTransfer.files[0]) read(e.dataTransfer.files[0]);
+});
+addEventListener("paste", (e) => {
+  const file = [...e.clipboardData.files].find((f) => f.type.startsWith("image/"));
+  if (file) read(file);
+});
+$("#kind").onchange = (e) => read(state.file, e.target.value);
+$("#again").onclick = $("#home").onclick = reset;
+$("#photo-link").onclick = (e) => { // data: links cannot be opened directly
+  e.preventDefault();
+  fetch($("#photo").src).then((r) => r.blob()).then((b) => open(URL.createObjectURL(b)));
+};
+$("#photo-link").href = "#";
