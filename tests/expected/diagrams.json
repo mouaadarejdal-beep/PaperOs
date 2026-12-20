@@ -1,0 +1,31 @@
+{
+  "_comment": "Labels are patterns, matched ignoring case and spaces. '' is a shape without text (Venn circles). The bar chart on the mixed pages is not part of the diagram.",
+  "Screenshot 2026-12-20 031955.png": {
+    "nodes": ["start", "ok\\??", "fail", "end", "", "", ""],
+    "edges": [["start", "ok\\??", ""], ["ok\\??", "fail", "no"], ["ok\\??", "end", "yes"]]
+  },
+  "WhatsApp Image 2026-12-20 at 3.12.42 AM.jpeg": {
+    "nodes": ["start", "ok\\??", "fai[lt]", "end", "", "", ""],
+    "edges": [["start", "ok\\??", ""], ["ok\\??", "fai[lt]", "no"], ["ok\\??", "end", "yes"]]
+  },
+  "Screenshot 2026-12-20 032031.png": {
+    "nodes": ["1", "2", "3", "4"],
+    "edges": [["1", "2", ""], ["3", "2", ""], ["3", "1", ""], ["2", "4", ""], ["1", "4", ""], ["4", "3", ""]]
+  },
+  "WhatsApp Image 2026-12-20 at 3.12.50 AM.jpeg": {
+    "nodes": ["1", "2", "3", "4"],
+    "edges": [["2", "1", ""], ["3", "2", ""], ["3", "1", ""], ["2", "4", ""], ["1", "4", ""], ["4", "3", ""]]
+  },
+  "Screenshot 2026-12-20 032152.png": {
+    "nodes": ["user", "loadbalancer", "appserver", "appserver", "appserver", "db1", "db2", "backendservice", "githubapi", "twitterapi"],
+    "edges": [["user", "loadbalancer", ""], ["loadbalancer", "appserver", ""], ["loadbalancer", "appserver", ""], ["loadbalancer", "appserver", ""],
+      ["appserver", "db1", ""], ["appserver", "db1", ""], ["appserver", "db2", ""], ["appserver", "db2", ""],
+      ["backendservice", "db1", ""], ["backendservice", "db2", ""], ["backendservice", "githubapi", ""], ["backendservice", "twitterapi", ""]]
+  },
+  "WhatsApp Image 2026-12-20 at 3.13.04 AM.jpeg": {
+    "nodes": ["u[sr]er", "[lc]oadbalancer", "appserver?", "appserver?", "appserver?", "db1", "db2", "backendservice", "githubapi", "twitterapi"],
+    "edges": [["u[sr]er", "[lc]oadbalancer", ""], ["[lc]oadbalancer", "appserver?", ""], ["[lc]oadbalancer", "appserver?", ""], ["[lc]oadbalancer", "appserver?", ""],
+      ["appserver?", "db1", ""], ["appserver?", "db1", ""], ["appserver?", "db2", ""], ["appserver?", "db2", ""],
+      ["backendservice", "db1", ""], ["backendservice", "db2", ""], ["backendservice", "githubapi", ""], ["backendservice", "twitterapi", ""]]
+  }
+}

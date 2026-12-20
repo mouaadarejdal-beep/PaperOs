@@ -1,0 +1,42 @@
+{
+  "generated-bar.jpg": {
+    "kind": "bar",
+    "categories": [
+      "Mon",
+      "Tue",
+      "Wed",
+      "Thu",
+      "Fri"
+    ],
+    "values": [
+      [
+        12,
+        19,
+        7,
+        15,
+        22
+      ]
+    ]
+  },
+  "generated-line.jpg": {
+    "kind": "line",
+    "categories": [
+      "Jan",
+      "Feb",
+      "Mar",
+      "Apr",
+      "May",
+      "Jun"
+    ],
+    "values": [
+      [
+        30,
+        45,
+        40,
+        60,
+        55,
+        75
+      ]
+    ]
+  }
+}

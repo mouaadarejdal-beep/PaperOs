@@ -1,0 +1,38 @@
+{
+  "generated-notes.jpg": [
+    [
+      "heading",
+      "Lab meeting"
+    ],
+    [
+      "paragraph",
+      "Present: Sara, Omar and Lina"
+    ],
+    [
+      "bullet",
+      "Finish the report by 14 March"
+    ],
+    [
+      "bullet",
+      "Order 3 new sensors"
+    ],
+    [
+      "bullet",
+      "Book room B204"
+    ]
+  ],
+  "generated-letter.jpg": [
+    [
+      "paragraph",
+      "Dear Adam,"
+    ],
+    [
+      "paragraph",
+      "Thank you for lending me your camera. I will bring it back on Tuesday at 18:30."
+    ],
+    [
+      "paragraph",
+      "See you soon!"
+    ]
+  ]
+}

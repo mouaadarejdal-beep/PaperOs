@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PaperOS</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M6 3h14l6 6v20H6z' fill='%232b3fd6'/><path d='M11 15h10M11 20h10M11 25h6' stroke='white' stroke-width='2'/></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-view="start">
+<header>
+  <button id="home" class="brand" type="button">PaperOS</button>
+  <button id="again" type="button" hidden>New photo</button>
+</header>
+
+<p id="error" role="alert" hidden></p>
+
+<main>
+  <section id="start">
+    <label id="drop">
+      <input type="file" accept="image/*">
+      <span class="sheet">
+        <strong>Drop a photo of your page here</strong>
+        <span>or click to choose one. You can also paste it with Ctrl+V.</span>
+      </span>
+    </label>
+    <ul class="kinds">
+      <li><b>Diagrams</b> draw.io, SVG, PDF</li>
+      <li><b>Equations</b> LaTeX, Word, PowerPoint</li>
+      <li><b>Charts</b> Excel, CSV, Python</li>
+      <li><b>Tables</b> Excel, CSV</li>
+      <li><b>Text</b> Word, TXT</li>
+    </ul>
+  </section>
+
+  <section id="busy" aria-live="polite">
+    <img id="busy-photo" alt="">
+    <p id="busy-text"></p>
+  </section>
+
+  <section id="work">
+    <figure><a id="photo-link" target="_blank" title="Open full size"><img id="photo" alt="Your photo, cleaned up"></a></figure>
+    <div id="result">
+      <div class="bar">
+        <label>This is a
+          <select id="kind">
+            <option value="diagram">diagram</option>
+            <option value="math">equation</option>
+            <option value="chart">chart</option>
+            <option value="table">table</option>
+            <option value="text">text</option>
+          </select>
+        </label>
+        <span id="doubts"></span>
+      </div>
+      <ul id="warnings"></ul>
+      <div id="review"></div>
+      <div id="exports" class="bar" aria-label="Download"></div>
+    </div>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

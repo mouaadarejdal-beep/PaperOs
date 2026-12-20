@@ -1,0 +1,207 @@
+"""Catch numbers that look right but are not: read twice, compare, and check the totals.
+
+A model's own confidence is not enough: it reports 1.0 on digits it got wrong.
+"""
+import math
+import re
+from concurrent.futures import ThreadPoolExecutor
+
+from PIL import Image
+
+from paperos.latex import canonical
+from paperos.model import Chart, Diagram, Document, Look, Math, Node, Table, Text
+from paperos.reader import Reader, ReaderError
+from paperos.values import parse_value
+
+DOUBTFUL = 0.5
+_TOTAL = re.compile(r"\b(sub-?\s?total|total|sum)\b", re.I)
+
+
+class CheckedReader:
+    def __init__(self, first: Reader, second: Reader):
+        self.first, self.second = first, second
+
+    def look(self, image: Image.Image) -> Look:
+        try:
+            return self.first.look(image)
+        except ReaderError:
+            return self.second.look(image)
+
+    def read(self, image: Image.Image, kind: str) -> Document:
+        with ThreadPoolExecutor(2) as pool:
+            jobs = [(r, pool.submit(r.read, image, kind)) for r in (self.first, self.second)]
+        answers, problem = [], None
+        for reader, job in jobs:
+            try:
+                answers.append((getattr(reader, "rank", 0), job.result()))
+            except ReaderError as e:
+                problem = problem or e
+        # When the reads differ, the one from the better model is kept (and the difference highlighted).
+        docs = [doc for _, doc in sorted(answers, key=lambda a: a[0])]
+        if not docs:
+            raise problem
+        best = docs[0]
+        if len(docs) == 1:
+            best.warnings.append("Only one of the two reads worked, so this result was not double-checked.")
+        else:
+            models = {getattr(r, "used", None) for r in (self.first, self.second)}
+            if len(models) == 1 and None not in models:
+                for doc in docs:
+                    doc.warnings.append("One of the two models was busy, so the same one read the photo twice. "
+                                        "Check this result more carefully.")
+        if len(docs) == 1:
+            pass
+        elif best.table and docs[1].table:
+            best = _compare_tables(*docs)
+        elif best.diagram and docs[1].diagram:
+            _compare_diagrams(best, docs[1].diagram)
+        elif best.math and docs[1].math:
+            _compare_math(best, docs[1].math)
+        elif best.chart and docs[1].chart:
+            _compare_charts(best, docs[1].chart)
+        elif best.text and docs[1].text:
+            _compare_texts(best, docs[1].text)
+        if best.table:
+            wrong = check_totals(best.table)
+            if wrong:
+                _flag(best.table, wrong)
+                best.warnings.append("Some numbers do not add up to their total. Check the highlighted cells.")
+        return best
+
+
+def _compare_tables(a: Document, b: Document) -> Document:
+    if len(check_totals(b.table)) < len(check_totals(a.table)):
+        a, b = b, a
+    ga, gb = a.table.grid(), b.table.grid()
+    if [len(r) for r in ga] != [len(r) for r in gb]:
+        _flag(a.table, {(r, c) for r, c, _ in a.table.placed()})
+        a.warnings.append("The two reads found a different number of rows or columns. Check the whole table.")
+        return a
+    _flag(a.table, {(r, c) for r, row in enumerate(ga) for c, text in enumerate(row)
+                    if _same(text) != _same(gb[r][c])})
+    return a
+
+
+def _compare_charts(doc: Document, other: Chart) -> None:
+    mine = doc.chart
+    if [_same(c) for c in mine.categories] != [_same(c) for c in other.categories] or len(mine.series) != len(other.series):
+        for s in mine.series:
+            for p in s.points:
+                p.confidence = DOUBTFUL
+        doc.warnings.append("The two reads found different categories or series. Check the whole chart.")
+        return
+    for a, b in zip(mine.series, other.series):
+        for p, q in zip(a.points, b.points):
+            if (p.value is None) != (q.value is None) or (p.value is not None and not math.isclose(p.value, q.value, rel_tol=0.05)):
+                p.confidence = DOUBTFUL
+
+
+def _compare_texts(doc: Document, other: Text) -> None:
+    seen = {_same(b.text) for b in other.blocks}
+    everything = " ".join(str(_same(b.text)) for b in other.blocks)  # the reads may split paragraphs differently
+    for b in doc.text.blocks:
+        if _same(b.text) not in seen and str(_same(b.text)) not in everything:
+            b.confidence = DOUBTFUL
+
+
+def _compare_math(doc: Document, other: Math) -> None:
+    mine = doc.math.equations
+    seen = [canonical(e.latex) for e in other.equations]
+    for e in mine:
+        if canonical(e.latex) not in seen:
+            e.confidence = DOUBTFUL
+    if len(mine) != len(seen):
+        doc.warnings.append("The two reads found a different number of equations. Check that none is missing.")
+
+
+def _compare_diagrams(doc: Document, other: Diagram) -> None:
+    """Flag shapes and arrows of `doc` that the second read does not confirm."""
+    mine = doc.diagram
+    pairs = sorted(((_distance(mine, a, other, b), i, j) for i, a in enumerate(mine.nodes)
+                    for j, b in enumerate(other.nodes)), key=lambda p: p[0])
+    partner: dict[int, int] = {}  # other -> mine
+    for cost, i, j in pairs:
+        if cost < 0.45 and j not in partner and i not in partner.values():
+            partner[j] = i
+    for i, node in enumerate(mine.nodes):
+        j = next((j for j, k in partner.items() if k == i), None)
+        if j is None or _same(node.text) != _same(other.nodes[j].text):
+            node.confidence = DOUBTFUL
+    ids = {other.nodes[j].id: mine.nodes[i].id for j, i in partner.items()}
+    zoom = mine.width / other.width
+    added = set()
+    for j, n in enumerate(other.nodes):
+        if j not in partner:  # a shape only one read saw: better shown and highlighted than lost
+            ids[n.id] = f"second-{n.id}"
+            added.add(ids[n.id])
+            mine.nodes.append(n.model_copy(update={"id": ids[n.id], "confidence": DOUBTFUL, "x": n.x * zoom,
+                                                   "y": n.y * zoom, "w": n.w * zoom, "h": n.h * zoom}))
+    seen = {_key(ids.get(e.source), ids.get(e.target), e): e for e in other.edges}
+    known = set()
+    for e in other.edges:
+        source, target = ids.get(e.source), ids.get(e.target)
+        if source and target and {source, target} & added:
+            mine.edges.append(e.model_copy(update={"source": source, "target": target}))
+            known.add(_key(source, target, e))
+    for e in mine.edges:
+        if {e.source, e.target} & added:
+            e.confidence = DOUBTFUL
+            continue
+        key = _key(e.source, e.target, e)
+        known.add(key)
+        if key not in seen or _same(seen[key].label) != _same(e.label):
+            e.confidence = DOUBTFUL
+    names = {n.id: n.text or n.shape for n in mine.nodes}
+    for key, e in seen.items():
+        source, target = ids.get(e.source), ids.get(e.target)
+        if key in known or not source or not target:
+            continue
+        if not any({m.source, m.target} == {source, target} for m in mine.edges):
+            mine.edges.append(e.model_copy(update={"source": source, "target": target, "confidence": DOUBTFUL}))
+        else:  # both saw the line but not the same arrowheads
+            doc.warnings.append(f'Check the arrow between "{names[source]}" and "{names[target]}": the two reads disagree about it.')
+
+
+def _key(source, target, edge):
+    ends = (source, target) if edge.arrow == "forward" else tuple(sorted((str(source), str(target))))
+    return (*ends, edge.arrow)
+
+
+def _distance(da: Diagram, a: Node, db: Diagram, b: Node) -> float:
+    far = math.hypot(a.cx / da.width - b.cx / db.width, a.cy / da.height - b.cy / db.height)
+    return far + (0 if _same(a.text) == _same(b.text) else 0.3)
+
+
+def _same(text: str):
+    value = parse_value(text).value
+    return re.sub(r"\s+", " ", value).casefold() if isinstance(value, str) else value
+
+
+def _flag(table: Table, where: set) -> None:
+    for r, c, cell in table.placed():
+        if (r, c) in where:
+            cell.confidence = min(cell.confidence, DOUBTFUL)
+
+
+def check_totals(table: Table) -> set:
+    """Cells of every row or column whose last, labelled total differs from the sum before it."""
+    grid = table.grid()
+    if len(grid) < 2 or len(grid[0]) < 2:
+        return set()
+    values = [[parse_value(t).value for t in row] for row in grid]
+    bad = set()
+    if _TOTAL.search(grid[0][-1]):
+        for r in range(1, len(grid)):
+            bad |= _mismatch([(r, c) for c in range(1, len(grid[0]))], values)
+    if _TOTAL.search(grid[-1][0]):
+        for c in range(1, len(grid[0])):
+            bad |= _mismatch([(r, c) for r in range(1, len(grid))], values)
+    return bad
+
+
+def _mismatch(cells: list, values: list) -> set:
+    numbers = [p for p in cells if isinstance(values[p[0]][p[1]], (int, float))]
+    if len(numbers) < 3 or numbers[-1] != cells[-1]:
+        return set()
+    *parts, total = [values[r][c] for r, c in numbers]
+    return set() if abs(sum(parts) - total) < 0.011 else set(numbers)

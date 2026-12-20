@@ -1,0 +1,18 @@
+{
+  "Screenshot 2026-12-20 031846.png": [
+    ["Region", "Jan", "Feb", "Mar", "Sub-total"],
+    ["East", 100, 150, 130, 380],
+    ["West", 200, 260, 150, 610],
+    ["South", 130, 160, 90, 380],
+    ["North", 270, 250, 180, 700],
+    ["Total", null, null, null, 2070]
+  ],
+  "WhatsApp Image 2026-12-20 at 3.12.02 AM.jpeg": [
+    ["Region", "Jan", "Feb", "Mar", "Sub-total"],
+    ["East", 100, 150, 130, 380],
+    ["West", 200, 260, 150, 610],
+    ["South", 130, 160, 90, 380],
+    ["North", 270, 250, 180, 700],
+    ["Total", null, null, null, 2070]
+  ]
+}

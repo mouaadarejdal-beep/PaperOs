@@ -1,0 +1,17 @@
+google-genai
+pydantic>=2
+python-dotenv
+pillow
+numpy
+opencv-python-headless
+openpyxl
+fastapi
+uvicorn
+python-multipart
+python-docx
+python-pptx
+latex2mathml
+matplotlib
+reportlab
+pypdf
+lxml

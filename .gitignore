@@ -1,0 +1,11 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+out/
+
+# Kept on this computer only
+CLAUDE.md
+samples/tests/
+*.msi

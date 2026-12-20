@@ -1,0 +1,96 @@
+/* Ruled school paper and blue ink: the two things every user starts from. */
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f3f5fb, #14161f);
+  --sheet: light-dark(#ffffff, #1d202c);
+  --ink: light-dark(#1b2040, #e6e8f4);
+  --muted: light-dark(#5c6384, #a0a6c2);
+  --rule: light-dark(#d5dbf0, #33384d);
+  --pen: light-dark(#2b3fd6, #8e9bff);
+  --on-pen: light-dark(#ffffff, #14161f);
+  --margin: light-dark(#e5808f, #9c4a59);
+  --doubt: light-dark(#ffedb0, #5a4a12);
+  --error: light-dark(#a3162c, #ff9aa8);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: var(--page); color: var(--ink);
+  font: 16px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+header { display: flex; justify-content: space-between; align-items: center; padding: 14px 24px; min-height: 66px; }
+button, select, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; border: 1px solid var(--rule); background: var(--sheet); border-radius: 8px; padding: 7px 14px; }
+button:hover { border-color: var(--pen); }
+button:disabled { opacity: .55; cursor: progress; }
+:focus-visible { outline: 2px solid var(--pen); outline-offset: 2px; }
+.brand { border: 0; background: none; padding: 0; font-size: 21px; font-weight: 700; letter-spacing: -.02em; color: var(--pen); }
+select, input, textarea { background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; padding: 5px 8px; }
+main { flex: 1; display: flex; padding: 0 24px 24px; min-height: 0; }
+section { display: none; flex: 1; min-width: 0; }
+#error { margin: 0 24px 14px; color: var(--error); font-weight: 600; }
+
+[data-view=start] #start { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 32px; }
+#drop { width: min(760px, 100%); cursor: pointer; position: relative; }
+#drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.sheet { display: flex; flex-direction: column; justify-content: center; min-height: 340px; padding: 0 32px 0 110px;
+  background: linear-gradient(90deg, transparent 78px, var(--margin) 78px, var(--margin) 80px, transparent 80px),
+    repeating-linear-gradient(var(--sheet) 0 33px, var(--rule) 33px 34px);
+  border-radius: 4px; box-shadow: 0 1px 2px #0002, 0 14px 40px -18px #1b204055; transition: transform .15s; }
+.sheet strong { font-size: clamp(22px, 3.4vw, 32px); line-height: 34px; letter-spacing: -.02em; }
+.sheet > span { line-height: 34px; color: var(--muted); }
+#drop:hover .sheet, #drop.over .sheet { transform: translateY(-3px); }
+#drop.over .sheet, #drop:focus-within .sheet { outline: 2px solid var(--pen); outline-offset: 4px; }
+.kinds { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 30px; color: var(--muted); font-size: 14px; }
+.kinds b { display: block; color: var(--ink); font-size: 15px; }
+
+[data-view=busy] #busy { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+#busy img { max-width: min(560px, 100%); max-height: 55vh; border-radius: 4px; animation: read 1.6s ease-in-out infinite alternate; }
+@keyframes read { from { opacity: .4; } to { opacity: .9; } }
+
+[data-view=work] #work { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+figure { margin: 0; position: sticky; top: 12px; }
+figure img { display: block; max-width: 100%; max-height: calc(100vh - 100px); margin: auto; border-radius: 4px; }
+#result { background: var(--sheet); border-radius: 10px; padding: 18px 18px 4px; min-width: 0; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.bar label { margin-right: auto; }
+#doubts { background: var(--doubt); border-radius: 6px; padding: 3px 10px; font-size: 14px; }
+#doubts:empty, #warnings:empty { display: none; }
+#warnings { margin: 14px 0 0; padding-left: 20px; }
+#review { margin: 18px 0; overflow-x: auto; }
+#exports { border-top: 1px solid var(--rule); padding: 14px 0; position: sticky; bottom: 0; background: var(--sheet); }
+#exports button:first-of-type { background: var(--pen); border-color: var(--pen); color: var(--on-pen); font-weight: 600; }
+
+#review table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+#review td { border: 1px solid var(--rule); padding: 7px 10px; min-width: 56px; height: 38px; }
+#review tr:first-child td { font-weight: 600; }
+#review td:focus { outline: 2px solid var(--pen); outline-offset: -2px; }
+#review .unsure { background: var(--doubt); }
+.tools { display: flex; gap: 8px; margin-top: 12px; }
+.tools button { font-size: 14px; padding: 4px 10px; }
+
+@media (max-width: 860px) {
+  [data-view=work] #work { grid-template-columns: minmax(0, 1fr); }
+  figure { position: static; }
+  figure img { max-height: 45vh; }
+  .sheet { padding-left: 64px; background-position: -38px 0, 0 0; min-height: 272px; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* The drawing is dark ink, so its paper stays white in dark mode too. */
+.preview { background: #fff; border: 1px solid var(--rule); border-radius: 6px; min-height: 120px; display: grid; place-items: center; overflow: auto; }
+.preview svg { display: block; max-width: 100%; height: auto; max-height: 420px; }
+#review h2 { font-size: 15px; margin: 20px 0 8px; }
+.list { display: grid; gap: 4px; }
+.list > div { display: flex; gap: 6px; padding: 3px; border-radius: 8px; }
+.list input { flex: 1 1 60px; min-width: 60px; }
+.list select { flex: 0 1 auto; min-width: 0; max-width: 34%; }
+.list button { padding: 3px 10px; }
+.formulas { color: #1b2040; padding: 18px; display: grid; gap: 14px; }
+.formulas math { font-size: 24px; }
+.formulas p { margin: 0; color: #a3162c; }
+.list textarea { flex: 1; min-width: 0; resize: vertical; font-family: Consolas, monospace; }
+.hint { color: var(--muted); font-size: 14px; margin: 10px 0; }
+.fields { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+.fields label { display: grid; gap: 2px; font-size: 14px; color: var(--muted); flex: 1 1 110px; min-width: 0; }
+.fields input, .fields select { color: var(--ink); min-width: 0; width: 100%; }
+.text textarea { font-family: inherit; }
+.text [data-kind=heading] textarea { font-weight: 700; font-size: 19px; }
