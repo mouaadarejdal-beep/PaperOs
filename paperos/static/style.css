@@ -49,14 +49,14 @@ section { display: none; flex: 1; min-width: 0; }
 [data-view=work] #work { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
 figure { margin: 0; position: sticky; top: 12px; }
 figure img { display: block; max-width: 100%; max-height: calc(100vh - 100px); margin: auto; border-radius: 4px; }
-#result { background: var(--sheet); border-radius: 10px; padding: 18px; min-width: 0; }
+#result { background: var(--sheet); border-radius: 10px; padding: 18px 18px 4px; min-width: 0; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .bar label { margin-right: auto; }
 #doubts { background: var(--doubt); border-radius: 6px; padding: 3px 10px; font-size: 14px; }
 #doubts:empty, #warnings:empty { display: none; }
 #warnings { margin: 14px 0 0; padding-left: 20px; }
-#review { margin: 18px 0; overflow: auto; max-height: calc(100vh - 290px); min-height: 120px; }
-#exports { border-top: 1px solid var(--rule); padding-top: 16px; }
+#review { margin: 18px 0; overflow-x: auto; }
+#exports { border-top: 1px solid var(--rule); padding: 14px 0; position: sticky; bottom: 0; background: var(--sheet); }
 #exports button:first-of-type { background: var(--pen); border-color: var(--pen); color: var(--on-pen); font-weight: 600; }
 
 #review table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
@@ -71,7 +71,16 @@ figure img { display: block; max-width: 100%; max-height: calc(100vh - 100px); m
   [data-view=work] #work { grid-template-columns: minmax(0, 1fr); }
   figure { position: static; }
   figure img { max-height: 45vh; }
-  #review { max-height: none; }
   .sheet { padding-left: 64px; background-position: -38px 0, 0 0; min-height: 272px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* The drawing is dark ink, so its paper stays white in dark mode too. */
+.preview { background: #fff; border: 1px solid var(--rule); border-radius: 6px; min-height: 120px; display: grid; place-items: center; overflow: auto; }
+.preview svg { display: block; max-width: 100%; height: auto; max-height: 420px; }
+#review h2 { font-size: 15px; margin: 20px 0 8px; }
+.list { display: grid; gap: 4px; }
+.list > div { display: flex; gap: 6px; padding: 3px; border-radius: 8px; }
+.list input { flex: 1 1 60px; min-width: 60px; }
+.list select { flex: 0 1 auto; min-width: 0; max-width: 34%; }
+.list button { padding: 3px 10px; }

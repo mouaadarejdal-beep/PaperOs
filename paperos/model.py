@@ -46,6 +46,60 @@ class Table(BaseModel):
         return out
 
 
+class Node(BaseModel):
+    id: str
+    text: str = ""
+    shape: Literal["rectangle", "rounded", "ellipse", "diamond", "cylinder", "person", "text"] = "rectangle"
+    x: float  # top-left corner
+    y: float
+    w: float = Field(gt=0)
+    h: float = Field(gt=0)
+    confidence: float = 1.0
+
+    @property
+    def cx(self) -> float:
+        return self.x + self.w / 2
+
+    @property
+    def cy(self) -> float:
+        return self.y + self.h / 2
+
+
+class Edge(BaseModel):
+    source: str
+    target: str
+    label: str = ""
+    arrow: Literal["forward", "both", "none"] = "forward"
+    confidence: float = 1.0
+
+
+class Diagram(BaseModel):
+    width: float = Field(gt=0)
+    height: float = Field(gt=0)
+    nodes: list[Node]
+    edges: list[Edge] = Field(default_factory=list)
+
+    def tidy(self) -> "Diagram":
+        """Line up shapes that are almost aligned, and make them wide enough for their longest word."""
+        d = self.model_copy(deep=True)
+        for n in d.nodes:
+            slack = 1.5 if n.shape in ("ellipse", "diamond") else 1.0
+            needed = max((len(word) for word in n.text.split()), default=0) * 10.5 * slack + 12
+            if n.shape not in ("person", "text") and n.w < needed:
+                n.x, n.w = n.cx - needed / 2, needed
+        for centre, corner, size, limit in (("cx", "x", "w", d.width * 0.03), ("cy", "y", "h", d.height * 0.03)):
+            group: list[Node] = []
+            for n in sorted(d.nodes, key=lambda n: getattr(n, centre)) + [None]:
+                if n and (not group or getattr(n, centre) - getattr(group[0], centre) <= limit):
+                    group.append(n)
+                    continue
+                mean = sum(getattr(g, centre) for g in group) / len(group) if group else 0
+                for g in group:
+                    setattr(g, corner, mean - getattr(g, size) / 2)
+                group = [n]
+        return d
+
+
 Kind = Literal["diagram", "math", "chart", "table", "text"]
 
 
@@ -59,7 +113,8 @@ class Document(BaseModel):
     """`type` says which one of the other fields is filled."""
     type: Kind
     table: Optional[Table] = None
+    diagram: Optional[Diagram] = None
     warnings: list[str] = Field(default_factory=list)
 
     def is_empty(self) -> bool:
-        return not (self.table and self.table.rows)
+        return not ((self.table and self.table.rows) or (self.diagram and self.diagram.nodes))

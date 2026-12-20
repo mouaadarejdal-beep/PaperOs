@@ -51,4 +51,89 @@ function table(doc, box, changed) {
     tool("Delete row", () => { if (rows.length > 1) rows.splice(active ?? rows.length - 1, 1); active = null; })));
 }
 
-export const editors = { table };
+// Redraws the picture of the document a moment after each change.
+function preview(doc, box) {
+  const frame = make("div", { className: "preview" });
+  box.append(frame);
+  let timer, turn = 0;
+  const draw = async () => {
+    const mine = ++turn;
+    const answer = await fetch("/api/preview", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(doc),
+    }).catch(() => null);
+    if (mine !== turn) return;
+    if (!answer?.ok) return frame.replaceChildren();
+    const picture = new DOMParser().parseFromString(await answer.text(), "image/svg+xml").documentElement;
+    if (mine === turn) frame.replaceChildren(document.importNode(picture, true));
+  };
+  draw();
+  return () => { clearTimeout(timer); timer = setTimeout(draw, 200); };
+}
+
+const choice = (options, value, onchange) => {
+  const select = make("select", {}, ...options.map(([id, label]) => make("option", { value: id, textContent: label })));
+  select.value = value;
+  select.onchange = () => onchange(select.value);
+  return select;
+};
+const small = (title, sign, onclick) => make("button", { type: "button", title, ariaLabel: title, textContent: sign, onclick });
+
+const SHAPES = [["rectangle", "Rectangle"], ["rounded", "Rounded"], ["ellipse", "Circle"], ["diamond", "Diamond"],
+  ["cylinder", "Database"], ["person", "Person"], ["text", "Text only"]];
+const ARROWS = [["forward", "\u2192"], ["both", "\u2194"], ["none", "\u2014"]];
+
+function diagram(doc, box, changed) {
+  const d = doc.diagram;
+  const redraw = preview(doc, box);
+  const nodes = make("div", { className: "list nodes" });
+  const edges = make("div", { className: "list edges" });
+
+  // One line of a list. Any change in it means the user has checked it.
+  function line(item, ...fields) {
+    const row = make("div", {}, ...fields);
+    row.classList.toggle("unsure", item.confidence < UNSURE_BELOW);
+    const checked = () => { item.confidence = 1; row.classList.remove("unsure"); changed(); redraw(); };
+    row.addEventListener("input", checked);
+    return row;
+  }
+  const refresh = () => { draw(); changed(); redraw(); };
+
+  function draw() {
+    const names = d.nodes.map((n, i) => [n.id, n.text || `(shape ${i + 1})`]);
+    nodes.replaceChildren(...d.nodes.map((n) => line(n,
+      make("input", { value: n.text, ariaLabel: "Label", oninput: (e) => {
+        n.text = e.target.value;
+        for (const option of edges.querySelectorAll("option")) if (option.value === n.id) option.textContent = n.text;
+      } }),
+      choice(SHAPES, n.shape, (v) => { n.shape = v; redraw(); }),
+      small("Delete", "\u00d7", () => {
+        d.nodes = d.nodes.filter((x) => x !== n);
+        d.edges = d.edges.filter((e) => e.source !== n.id && e.target !== n.id);
+        refresh();
+      }))));
+    edges.replaceChildren(...d.edges.map((e) => line(e,
+      choice(names, e.source, (v) => { e.source = v; redraw(); }),
+      choice(ARROWS, e.arrow, (v) => { e.arrow = v; redraw(); }),
+      choice(names, e.target, (v) => { e.target = v; redraw(); }),
+      make("input", { value: e.label, placeholder: "label", ariaLabel: "Arrow label", oninput: (ev) => { e.label = ev.target.value; } }),
+      small("Reverse", "\u21c4", () => { [e.source, e.target, e.confidence] = [e.target, e.source, 1]; refresh(); }),
+      small("Delete", "\u00d7", () => { d.edges = d.edges.filter((x) => x !== e); refresh(); }))));
+  }
+
+  draw();
+  box.append(
+    make("h2", { textContent: "Shapes" }), nodes,
+    make("div", { className: "tools" }, make("button", { type: "button", textContent: "Add shape", onclick: () => {
+      const bottom = Math.max(0, ...d.nodes.map((n) => n.y + n.h));
+      d.nodes.push({ id: crypto.randomUUID(), text: "New", shape: "rectangle", x: 20, y: bottom + 40, w: 120, h: 60, confidence: 1 });
+      refresh();
+    } })),
+    make("h2", { textContent: "Arrows" }), edges,
+    make("div", { className: "tools" }, make("button", { type: "button", textContent: "Add arrow", onclick: () => {
+      if (d.nodes.length < 2) return;
+      d.edges.push({ source: d.nodes[0].id, target: d.nodes[1].id, label: "", arrow: "forward", confidence: 1 });
+      refresh();
+    } })));
+}
+
+export const editors = { table, diagram };

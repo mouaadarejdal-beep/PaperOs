@@ -9,7 +9,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 
-from paperos.exporters import FORMATS
+from paperos.exporters import FORMATS, PREVIEWS
 from paperos.model import Document, Kind
 from paperos.pipeline import read_photo
 from paperos.reader import ReaderError
@@ -52,6 +52,13 @@ def export(format_id: str, document: Document):
         data = path.read_bytes()
     return Response(data, media_type="application/octet-stream",
                     headers={"Content-Disposition": f'attachment; filename="{path.name}"'})
+
+
+@app.post("/api/preview")
+def preview(document: Document):
+    if document.type not in PREVIEWS or document.is_empty():
+        raise HTTPException(404, "Nothing to show yet.")
+    return Response(PREVIEWS[document.type](document), media_type="image/svg+xml")
 
 
 app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True))

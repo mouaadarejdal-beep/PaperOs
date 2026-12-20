@@ -2,12 +2,13 @@
 
 A model's own confidence is not enough: it reports 1.0 on digits it got wrong.
 """
+import math
 import re
 from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image
 
-from paperos.model import Document, Look, Table
+from paperos.model import Diagram, Document, Look, Node, Table
 from paperos.reader import Reader, ReaderError
 from paperos.values import parse_value
 
@@ -41,6 +42,8 @@ class CheckedReader:
             best.warnings.append("Only one of the two reads worked, so this result was not double-checked.")
         elif best.table and docs[1].table:
             best = _compare_tables(*docs)
+        elif best.diagram and docs[1].diagram:
+            _compare_diagrams(best, docs[1].diagram)
         if best.table:
             wrong = check_totals(best.table)
             if wrong:
@@ -60,6 +63,64 @@ def _compare_tables(a: Document, b: Document) -> Document:
     _flag(a.table, {(r, c) for r, row in enumerate(ga) for c, text in enumerate(row)
                     if _same(text) != _same(gb[r][c])})
     return a
+
+
+def _compare_diagrams(doc: Document, other: Diagram) -> None:
+    """Flag shapes and arrows of `doc` that the second read does not confirm."""
+    mine = doc.diagram
+    pairs = sorted(((_distance(mine, a, other, b), i, j) for i, a in enumerate(mine.nodes)
+                    for j, b in enumerate(other.nodes)), key=lambda p: p[0])
+    partner: dict[int, int] = {}  # other -> mine
+    for cost, i, j in pairs:
+        if cost < 0.45 and j not in partner and i not in partner.values():
+            partner[j] = i
+    for i, node in enumerate(mine.nodes):
+        j = next((j for j, k in partner.items() if k == i), None)
+        if j is None or _same(node.text) != _same(other.nodes[j].text):
+            node.confidence = DOUBTFUL
+    ids = {other.nodes[j].id: mine.nodes[i].id for j, i in partner.items()}
+    zoom = mine.width / other.width
+    added = set()
+    for j, n in enumerate(other.nodes):
+        if j not in partner:  # a shape only one read saw: better shown and highlighted than lost
+            ids[n.id] = f"second-{n.id}"
+            added.add(ids[n.id])
+            mine.nodes.append(n.model_copy(update={"id": ids[n.id], "confidence": DOUBTFUL, "x": n.x * zoom,
+                                                   "y": n.y * zoom, "w": n.w * zoom, "h": n.h * zoom}))
+    seen = {_key(ids.get(e.source), ids.get(e.target), e): e for e in other.edges}
+    known = set()
+    for e in other.edges:
+        source, target = ids.get(e.source), ids.get(e.target)
+        if source and target and {source, target} & added:
+            mine.edges.append(e.model_copy(update={"source": source, "target": target}))
+            known.add(_key(source, target, e))
+    for e in mine.edges:
+        if {e.source, e.target} & added:
+            e.confidence = DOUBTFUL
+            continue
+        key = _key(e.source, e.target, e)
+        known.add(key)
+        if key not in seen or _same(seen[key].label) != _same(e.label):
+            e.confidence = DOUBTFUL
+    names = {n.id: n.text or n.shape for n in mine.nodes}
+    for key, e in seen.items():
+        source, target = ids.get(e.source), ids.get(e.target)
+        if key in known or not source or not target:
+            continue
+        if not any({m.source, m.target} == {source, target} for m in mine.edges):
+            mine.edges.append(e.model_copy(update={"source": source, "target": target, "confidence": DOUBTFUL}))
+        else:  # both saw the line but not the same arrowheads
+            doc.warnings.append(f'Check the arrow between "{names[source]}" and "{names[target]}": the two reads disagree about it.')
+
+
+def _key(source, target, edge):
+    ends = (source, target) if edge.arrow == "forward" else tuple(sorted((str(source), str(target))))
+    return (*ends, edge.arrow)
+
+
+def _distance(da: Diagram, a: Node, db: Diagram, b: Node) -> float:
+    far = math.hypot(a.cx / da.width - b.cx / db.width, a.cy / da.height - b.cy / db.height)
+    return far + (0 if _same(a.text) == _same(b.text) else 0.3)
 
 
 def _same(text: str):
