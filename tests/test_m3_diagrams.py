@@ -187,7 +187,7 @@ def test_label_tolerance():
 @pytest.mark.live
 @pytest.mark.parametrize("name", DIAGRAMS)
 def test_sample_diagram(name, tmp_path):
-    _, doc = read_photo(SAMPLES / "diagrams" / name)
+    _, doc = read_photo(SAMPLES / "diagrams" / name, "diagram")  # some pages also hold a chart
     d, want = doc.diagram, DIAGRAMS[name]
     by_id = {n.id: label(n, want["nodes"]) for n in d.nodes}
     nodes = match_all([(t,) for t in by_id.values()], [(p,) for p in want["nodes"]])

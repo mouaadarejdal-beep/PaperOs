@@ -10,9 +10,31 @@ def to_docx(text: Text, path: Path) -> None:
     from docx import Document
 
     doc = Document()
-    for block in text.blocks:
-        doc.add_paragraph(block.text, style=_STYLES[block.kind])
+    add_to(doc, text)
     doc.save(str(path))
+
+
+def add_to(doc, text: Text) -> None:
+    last, numbering = None, None
+    for block in text.blocks:
+        paragraph = doc.add_paragraph(block.text, style=_STYLES[block.kind])
+        if block.kind == "number":
+            if last != "number":
+                numbering = _new_numbering(doc)
+            properties = paragraph._p.get_or_add_pPr().get_or_add_numPr()
+            properties.get_or_add_ilvl().val = 0
+            properties.get_or_add_numId().val = numbering
+        last = block.kind
+
+
+def _new_numbering(doc) -> int:
+    """Word continues one numbering through the whole file unless each list gets its own, starting at 1."""
+    definitions = doc.part.numbering_part.element
+    used = doc.styles["List Number"].element.pPr.numPr.numId.val
+    abstract = definitions.num_having_numId(used).abstractNumId.val
+    new = definitions.add_num(abstract)
+    new.add_lvlOverride(0).add_startOverride(1)
+    return new.numId
 
 
 def to_txt(text: Text, path: Path) -> None:

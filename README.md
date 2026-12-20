@@ -9,6 +9,7 @@ Take a photo of something written or drawn on paper. Get a file you can edit on 
 | Bar and line charts | Excel with a real chart, CSV, a Python script |
 | Tables | Excel, CSV |
 | Text | Word, TXT |
+| Mixed pages (notes with equations, tables, drawings...) | the whole page as Word, PDF, LaTeX or Markdown, or each part in its own formats |
 
 PaperOS turns the photo upright, straightens it, evens out the light and works out what kind of page it is. You then see the photo next to the result, fix what needs fixing, and download.
 
@@ -55,6 +56,8 @@ A read usually takes 3 to 15 seconds, longer when Gemini is busy. The free Gemin
 .venv\Scripts\python -m pytest -m "not live"     # fast, no API calls
 .venv\Scripts\python -m pytest -m live -n 3      # reads the photos in samples/ with Gemini
 ```
+
+PDFs of mixed pages, and of equations with matrices, are made by the Edge or Chrome on your computer.
 
 The browser tests use Microsoft Edge. Tests that need Word, PowerPoint, Excel or LaTeX are skipped when the program is missing.
 

@@ -22,8 +22,9 @@ SECOND_MODELS = "gemini-3.5-flash-lite,gemini-2.5-flash"
 # Clearly worse at drawings, so only used when the others stay busy.
 LAST_RESORT = "gemini-3.1-flash-lite"
 TIMEOUT_MS = 25_000
+MIXED_TIMEOUT_MS = 45_000  # a whole page is a longer answer
 # Tokens a model may spend on reasoning first. Following arrows needs it; so does measuring bars. The rest is read well without.
-THINKING = {"diagram": 4096, "chart": 4096}
+THINKING = {"diagram": 4096, "chart": 4096, "mixed": 4096}
 
 log = logging.getLogger(__name__)
 T = TypeVar("T", bound=BaseModel)
@@ -39,7 +40,9 @@ type:
 - chart: bars or lines plotted on axes, showing data
 - table: rows and columns of cells
 - text: sentences, notes or lists
-If the page mixes types, choose diagram when there is a flowchart or a node graph, otherwise the largest one.
+- mixed: at least two of the types above, each a real part of the page. For example notes with equations on their own lines,
+  a paragraph followed by a table, or a flowchart next to a bar chart.
+A title, a caption, names next to shapes, a printed page header or a few stray words do not make a page mixed.
 """
 
 
@@ -171,6 +174,54 @@ Transcribe all the writing on the page in reading order, word for word, in its o
 }
 
 
+class _Part(BaseModel):
+    """Only the field named by `type` is filled."""
+    type: Literal["text", "math", "diagram", "chart", "table"]
+    text: Optional[_TextAnswer] = None
+    math: Optional[_MathAnswer] = None
+    diagram: Optional[_DiagramAnswer] = None
+    chart: Optional[_ChartAnswer] = None
+    table: Optional[Table] = None
+
+
+class _MixedAnswer(BaseModel):
+    parts: list[_Part]
+
+
+def _to_parts(answer: _MixedAnswer, image: Image.Image) -> list[Document]:
+    parts: list[Document] = []
+    for p in answer.parts:
+        if getattr(p, p.type) is None:
+            continue
+        part = Document(type=p.type, **{p.type: PROMPTS[p.type][2](getattr(p, p.type), image)})
+        last = parts[-1] if parts else None
+        if last and last.type == part.type == "text":
+            last.text.blocks += part.text.blocks
+        elif last and last.type == part.type == "math":
+            last.math.equations += part.math.equations
+        elif not part.is_empty():
+            parts.append(part)
+    return parts
+
+
+_RULES = "\n".join(f"## {kind}\n{PROMPTS[kind][0].removeprefix(_COPY).strip()}\n"
+                   for kind in ("text", "math", "diagram", "chart", "table"))
+PROMPTS["mixed"] = (_COPY + f"""
+This page mixes several kinds of content. Split it into parts, in reading order, and transcribe every part.
+Give each part its type and fill only the field with the same name.
+- Everything written or drawn on the page belongs to exactly one part. Do not skip a part because it is small or rough.
+- Start a new part each time the kind of content changes: text, then an equation, then text again makes three parts.
+- math: equations on their own line, also when a frame is drawn around them. A short formula inside a sentence stays in the text.
+- A frame, an underline or a bracket around writing is decoration, not a diagram. A label next to a frame is text.
+- diagram: also sketches such as a circuit or a physics drawing. Use the closest shapes, and the labels written on them.
+- Separate drawings that are the same kind of diagram can share one part. Bars or lines on axes are a chart, never a diagram.
+- A chart without numbers on its axis: measure the heights from 0 to 100 and write "no scale on paper" as y_label.
+- Leave out what is printed on the notebook itself: date, memo number, logos.
+
+How to transcribe each type:
+{_RULES}""", _MixedAnswer, _to_parts)
+
+
 class ReaderError(Exception):
     """A problem worth showing to the user as it is."""
 
@@ -205,9 +256,11 @@ class GeminiReader:
         if kind not in PROMPTS:
             raise ReaderError(f"This looks like a {kind}, which PaperOS cannot read yet. Pick another type if that is wrong.")
         prompt, shape, convert = PROMPTS[kind]
-        return Document(type=kind, **{kind: convert(self._ask(image, prompt, shape, THINKING.get(kind, 0)), image)})
+        answer = self._ask(image, prompt, shape, THINKING.get(kind, 0), MIXED_TIMEOUT_MS if kind == "mixed" else TIMEOUT_MS)
+        return Document(type=kind, **{"parts" if kind == "mixed" else kind: convert(answer, image)})
 
-    def _ask(self, image: Image.Image, prompt: str, shape: type[T], thinking: int = 0) -> T:
+    def _ask(self, image: Image.Image, prompt: str, shape: type[T], thinking: int = 0,
+             timeout: int = TIMEOUT_MS) -> T:
         import httpx2
         from google.genai import errors, types
 
@@ -215,6 +268,7 @@ class GeminiReader:
         image.save(buffer, "JPEG", quality=90)
         config = types.GenerateContentConfig(
             temperature=0,
+            http_options=types.HttpOptions(timeout=timeout),
             thinking_config=types.ThinkingConfig(thinking_budget=thinking) if thinking else None,
             response_mime_type="application/json",
             response_json_schema=shape.model_json_schema(),

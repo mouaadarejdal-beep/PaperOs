@@ -37,8 +37,13 @@ def read(file: UploadFile = File(...), kind: Optional[Kind] = Form(None)):
     return {
         "image": "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode(),
         "document": document,
-        "formats": [{"id": k, "label": f.label} for k, f in FORMATS[document.type].items()],
+        "formats": _formats(document.type),
+        "part_formats": {p.type: _formats(p.type) for p in document.parts},
     }
+
+
+def _formats(kind: str) -> list[dict]:
+    return [{"id": k, "label": f.label} for k, f in FORMATS[kind].items()]
 
 
 @app.post("/api/export/{format_id}")

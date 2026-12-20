@@ -239,4 +239,38 @@ function text(doc, box, changed) {
   } })));
 }
 
-export const editors = { table, diagram, math, chart, text };
+const NAMES = { table: "Table", diagram: "Diagram", math: "Equations", chart: "Chart", text: "Text" };
+
+// Every part keeps its own editor and its own downloads.
+function mixed(doc, box, changed, partDownloads) {
+  const sections = doc.parts.map((part) => {
+    const title = make("h2");
+    const content = make("div", { className: "content" });
+    const section = make("section", { className: "part" },
+      make("div", { className: "bar" }, title,
+        small("Move up", "\u2191", () => move(part, -1)),
+        small("Move down", "\u2193", () => move(part, 1)),
+        small("Delete part", "\u00d7", () => { doc.parts = doc.parts.filter((p) => p !== part); arrange(); changed(); })),
+      content,
+      make("div", { className: "tools" }, make("span", { className: "hint", textContent: "Only this part:" }),
+        ...partDownloads(part, () => doc.parts.indexOf(part) + 1)));
+    editors[part.type](part, content, changed);
+    return { part, section, title };
+  });
+  function move(part, step) {
+    const from = doc.parts.indexOf(part), to = from + step;
+    if (to < 0 || to >= doc.parts.length) return;
+    doc.parts.splice(to, 0, ...doc.parts.splice(from, 1));
+    arrange();
+  }
+  function arrange() {
+    box.replaceChildren(...doc.parts.map((part, i) => {
+      const { section, title } = sections.find((s) => s.part === part);
+      title.textContent = `${i + 1}. ${NAMES[part.type]}`;
+      return section;
+    }));
+  }
+  arrange();
+}
+
+export const editors = { table, diagram, math, chart, text, mixed };

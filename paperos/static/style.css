@@ -94,3 +94,12 @@ figure img { display: block; max-width: 100%; max-height: calc(100vh - 100px); m
 .fields input, .fields select { color: var(--ink); min-width: 0; width: 100%; }
 .text textarea { font-family: inherit; }
 .text [data-kind=heading] textarea { font-weight: 700; font-size: 19px; }
+
+/* Mixed pages: one block per part. */
+#review .part { display: block; border-top: 1px solid var(--rule); padding: 14px 0 18px; }
+#review .part:first-child { border-top: 0; padding-top: 0; }
+.part > .bar { margin-bottom: 10px; gap: 6px; }
+#review .part > .bar h2 { margin: 0 auto 0 0; font-size: 17px; }
+.part > .bar button { padding: 3px 10px; }
+.part > .tools { align-items: center; flex-wrap: wrap; }
+.part > .tools .hint { margin: 0; }

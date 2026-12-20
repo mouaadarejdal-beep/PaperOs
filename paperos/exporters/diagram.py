@@ -1,4 +1,5 @@
 """Diagram -> draw.io, SVG, PDF. SVG and PDF share one drawing routine with two canvases."""
+import io
 import math
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -34,7 +35,7 @@ def to_drawio(d: Diagram, path: Path) -> None:
         ET.SubElement(cell, "mxGeometry", {"x": f"{n.x:.0f}", "y": f"{n.y:.0f}", "width": f"{n.w:.0f}",
                                            "height": f"{n.h:.0f}", "as": "geometry"})
     ids = {n.id: f"n{i}" for i, n in enumerate(d.nodes)}
-    for i, e in enumerate(_connected(d)):
+    for i, e in enumerate(connected(d)):
         style = (f"endArrow={'none' if e.arrow == 'none' else 'classic'};"
                  f"startArrow={'classic' if e.arrow == 'both' else 'none'};")
         cell = ET.SubElement(root, "mxCell", id=f"e{i}", value=e.label, style=style, edge="1", parent="1",
@@ -43,7 +44,7 @@ def to_drawio(d: Diagram, path: Path) -> None:
     path.write_text(ET.tostring(file, encoding="unicode"), "utf-8")
 
 
-def _connected(d: Diagram) -> list[Edge]:
+def connected(d: Diagram) -> list[Edge]:
     ids = {n.id for n in d.nodes}
     return [e for e in d.edges if e.source in ids and e.target in ids]
 
@@ -55,9 +56,9 @@ def _hollow(n: Node) -> bool:
 
 
 def svg_text(d: Diagram) -> str:
-    x0, y0, x1, y1 = _bounds(d)
+    x0, y0, x1, y1 = bounds(d)
     canvas = _Svg()
-    _draw(d, canvas)
+    draw(d, canvas)
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x0:.0f} {y0:.0f} {x1 - x0:.0f} {y1 - y0:.0f}" '
             f'width="{x1 - x0:.0f}" height="{y1 - y0:.0f}" font-family="Segoe UI, Arial, sans-serif" '
             f'font-size="{FONT_SIZE}">{"".join(canvas.parts)}</svg>')
@@ -72,12 +73,25 @@ def to_pdf(d: Diagram, path: Path) -> None:
 
     from paperos.exporters.fonts import pdf_font
 
-    x0, y0, x1, y1 = _bounds(d)
+    x0, y0, x1, y1 = bounds(d)
     pdf = Canvas(str(path), pagesize=(x1 - x0, y1 - y0))
     pdf.setTitle("Diagram")
     pdf.translate(-x0, y1)
-    _draw(d, _Pdf(pdf, pdf_font()))
+    draw(d, _Pdf(pdf, pdf_font()))
     pdf.save()
+
+
+def png(d: Diagram) -> tuple[bytes, float, float]:
+    """The picture for Word, with its size in diagram units."""
+    from PIL import Image, ImageDraw
+
+    x0, y0, x1, y1 = bounds(d)
+    zoom = min(2.5, 4000 / max(x1 - x0, y1 - y0))
+    image = Image.new("RGB", (round((x1 - x0) * zoom), round((y1 - y0) * zoom)), "white")
+    draw(d, _Png(ImageDraw.Draw(image), x0, y0, zoom))
+    out = io.BytesIO()
+    image.save(out, "PNG")
+    return out.getvalue(), x1 - x0, y1 - y0
 
 
 class _Svg:
@@ -137,7 +151,41 @@ class _Pdf:
         self.pdf.drawCentredString(x, -y, line)
 
 
-def _bounds(d: Diagram):
+class _Png:
+    """Same calls as _Svg, in pixels."""
+
+    def __init__(self, pen, x0, y0, zoom):
+        import matplotlib
+        from PIL import ImageFont
+
+        self.pen, self.x0, self.y0, self.zoom = pen, x0, y0, zoom
+        self.font = ImageFont.truetype(str(Path(matplotlib.get_data_path()) / "fonts/ttf/DejaVuSans.ttf"), FONT_SIZE * zoom * 0.92)
+        self.thick = max(1, round(1.5 * zoom))
+
+    def _at(self, x, y):
+        return (x - self.x0) * self.zoom, (y - self.y0) * self.zoom
+
+    def polygon(self, points, fill, stroke=INK):
+        points = [self._at(*p) for p in points]
+        if fill:
+            self.pen.polygon(points, fill=fill)
+        if stroke:
+            self.pen.line([*points, points[0], points[1]], fill=stroke, width=self.thick, joint="curve")
+
+    def rounded(self, x, y, w, h, r):
+        self.pen.rounded_rectangle((*self._at(x, y), *self._at(x + w, y + h)), r * self.zoom, "#ffffff", INK, self.thick)
+
+    def ellipse(self, cx, cy, rx, ry, fill):
+        self.pen.ellipse((*self._at(cx - rx, cy - ry), *self._at(cx + rx, cy + ry)), fill, INK, self.thick)
+
+    def line(self, x1, y1, x2, y2):
+        self.pen.line((*self._at(x1, y1), *self._at(x2, y2)), fill=INK, width=self.thick)
+
+    def text(self, x, y, line):
+        self.pen.text(self._at(x, y), line, fill=INK, font=self.font, anchor="ms")
+
+
+def bounds(d: Diagram):
     nodes = d.nodes or [Node(id="", text="", x=0, y=0, w=100, h=100)]
     half = [max(n.w, _width(n.text) if n.shape in ("person", "text") else 0) / 2 for n in nodes]
     return (min(n.cx - h for n, h in zip(nodes, half)) - PAD, min(n.y for n in nodes) - PAD,
@@ -169,12 +217,12 @@ def _label(canvas, cx, cy, lines):
         canvas.text(cx, top + i * LINE_HEIGHT, line)
 
 
-def _draw(d: Diagram, canvas) -> None:
+def draw(d: Diagram, canvas) -> None:
     for n in d.nodes:
         _draw_node(n, canvas)
     by_id = {n.id: n for n in d.nodes}
     labels = []
-    for e in _connected(d):
+    for e in connected(d):
         a, b = by_id[e.source], by_id[e.target]
         if a is b:
             x1, y1, x2, y2 = a.x + a.w, a.cy, a.x + a.w + 30, a.y - 14  # loop back to the same shape

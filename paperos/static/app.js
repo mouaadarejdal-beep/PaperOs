@@ -38,11 +38,11 @@ async function read(file, kind) {
   form.append("file", file);
   if (kind) form.append("kind", kind);
   try {
-    const { image, document: doc, formats } = await (await ask("/api/read", { method: "POST", body: form })).json();
+    const { image, document: doc, formats, part_formats: partFormats } = await (await ask("/api/read", { method: "POST", body: form })).json();
     if (turn !== state.turn) return;
     state.doc = doc;
     $("#photo").src = image;
-    showDocument(formats);
+    showDocument(formats, partFormats);
     view("work");
   } catch (error) {
     if (turn !== state.turn) return;
@@ -52,7 +52,18 @@ async function read(file, kind) {
   }
 }
 
-function showDocument(formats) {
+function downloads(formats, getDocument, suffix = () => "") {
+  return formats.map(({ id, label }) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.format = id;
+    button.textContent = label;
+    button.onclick = () => save(getDocument(), id, button, suffix());
+    return button;
+  });
+}
+
+function showDocument(formats, partFormats) {
   const { doc } = state;
   $("#kind").value = doc.type;
   $("#warnings").replaceChildren(...doc.warnings.map((text) => {
@@ -61,16 +72,10 @@ function showDocument(formats) {
     return li;
   }));
   $("#review").replaceChildren();
-  editors[doc.type](doc, $("#review"), showDoubts);
+  editors[doc.type](doc, $("#review"), showDoubts,
+    (part, number) => downloads(partFormats[part.type], () => part, () => `-part${number()}`));
   showDoubts();
-  $("#exports").replaceChildren("Download as", ...formats.map(({ id, label }) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.dataset.format = id;
-    button.textContent = label;
-    button.onclick = () => save(id, button);
-    return button;
-  }));
+  $("#exports").replaceChildren(doc.type === "mixed" ? "Download the whole page as" : "Download as", ...downloads(formats, () => doc));
 }
 
 function showDoubts() {
@@ -78,7 +83,7 @@ function showDoubts() {
   $("#doubts").textContent = count ? `${count} to check` : "";
 }
 
-async function save(format, button) {
+async function save(doc, format, button, suffix) {
   document.activeElement?.blur(); // commits the edit in progress
   showError();
   button.disabled = true;
@@ -86,11 +91,11 @@ async function save(format, button) {
     const answer = await ask(`/api/export/${format}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(state.doc),
+      body: JSON.stringify(doc),
     });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(await answer.blob());
-    link.download = `${state.file.name.replace(/\.[^.]*$/, "")}.${format}`;
+    link.download = `${state.file.name.replace(/\.[^.]*$/, "")}${suffix}.${format}`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
   } catch (error) {

@@ -49,24 +49,62 @@ class CheckedReader:
                 for doc in docs:
                     doc.warnings.append("One of the two models was busy, so the same one read the photo twice. "
                                         "Check this result more carefully.")
-        if len(docs) == 1:
-            pass
-        elif best.table and docs[1].table:
-            best = _compare_tables(*docs)
-        elif best.diagram and docs[1].diagram:
-            _compare_diagrams(best, docs[1].diagram)
-        elif best.math and docs[1].math:
-            _compare_math(best, docs[1].math)
-        elif best.chart and docs[1].chart:
-            _compare_charts(best, docs[1].chart)
-        elif best.text and docs[1].text:
-            _compare_texts(best, docs[1].text)
-        if best.table:
-            wrong = check_totals(best.table)
+        if len(docs) > 1:
+            best = _compare(*docs)
+        for part in best.parts or [best]:
+            wrong = check_totals(part.table) if part.table else None
             if wrong:
-                _flag(best.table, wrong)
-                best.warnings.append("Some numbers do not add up to their total. Check the highlighted cells.")
+                _flag(part.table, wrong)
+                part.warnings.append("Some numbers do not add up to their total. Check the highlighted cells.")
+        for part in best.parts:  # the page shows its warnings in one place
+            best.warnings += [w for w in part.warnings if w not in best.warnings]
+            part.warnings = []
         return best
+
+
+def _compare(best: Document, other: Document) -> Document:
+    if best.type == other.type == "mixed":
+        _compare_pages(best, other)
+    elif best.table and other.table:
+        best = _compare_tables(best, other)
+    elif best.diagram and other.diagram:
+        _compare_diagrams(best, other.diagram)
+    elif best.math and other.math:
+        _compare_math(best, other.math)
+    elif best.chart and other.chart:
+        _compare_charts(best, other.chart)
+    elif best.text and other.text:
+        _compare_texts(best, other.text)
+    return best
+
+
+_PLURAL = {"table": "tables", "diagram": "diagrams", "chart": "charts", "math": "equations", "text": "paragraphs"}
+
+
+def _compare_pages(page: Document, other: Document) -> None:
+    """The reads may split the same page differently, so writing is compared as a whole and the rest in order."""
+    def of(doc, kind):
+        return [p for p in doc.parts if p.type == kind]
+
+    def differ(kind):
+        page.warnings.append(f"The two reads found a different number of {_PLURAL[kind]}. Check that none is missing.")
+
+    equations = [e for p in of(other, "math") for e in p.math.equations]
+    for p in of(page, "math"):
+        _mark_equations(p.math, equations)
+    if sum(len(p.math.equations) for p in of(page, "math")) != len(equations):
+        differ("math")
+    blocks = [b for p in of(other, "text") for b in p.text.blocks]
+    for p in of(page, "text"):
+        _compare_texts(p, Text(blocks=blocks))
+    if bool(of(page, "text")) != bool(blocks):
+        differ("text")
+    for kind in ("table", "diagram", "chart"):
+        mine, theirs = of(page, kind), of(other, kind)
+        for a, b in zip(mine, theirs):
+            page.parts[next(i for i, p in enumerate(page.parts) if p is a)] = _compare(a, b)
+        if len(mine) != len(theirs):
+            differ(kind)
 
 
 def _compare_tables(a: Document, b: Document) -> Document:
@@ -104,13 +142,16 @@ def _compare_texts(doc: Document, other: Text) -> None:
             b.confidence = DOUBTFUL
 
 
-def _compare_math(doc: Document, other: Math) -> None:
-    mine = doc.math.equations
-    seen = [canonical(e.latex) for e in other.equations]
-    for e in mine:
+def _mark_equations(mine: Math, others: list) -> None:
+    seen = [canonical(e.latex) for e in others]
+    for e in mine.equations:
         if canonical(e.latex) not in seen:
             e.confidence = DOUBTFUL
-    if len(mine) != len(seen):
+
+
+def _compare_math(doc: Document, other: Math) -> None:
+    _mark_equations(doc.math, other.equations)
+    if len(doc.math.equations) != len(other.equations):
         doc.warnings.append("The two reads found a different number of equations. Check that none is missing.")
 
 

@@ -2,7 +2,7 @@
 from pathlib import Path
 from typing import Callable, NamedTuple
 
-from paperos.exporters import chart, diagram, math, table, text
+from paperos.exporters import chart, diagram, math, page, table, text
 from paperos.exporters.errors import ExportError  # noqa: F401
 from paperos.model import Document
 
@@ -38,6 +38,12 @@ FORMATS: dict[str, dict[str, Format]] = {
     "table": {
         "xlsx": Format("Excel", lambda d, p: table.to_xlsx(d.table, p)),
         "csv": Format("CSV", lambda d, p: table.to_csv(d.table, p)),
+    },
+    "mixed": {
+        "docx": Format("Word", page.to_docx),
+        "pdf": Format("PDF", page.to_pdf),
+        "tex": Format("LaTeX", page.to_tex),
+        "md": Format("Markdown", page.to_md),
     },
 }
 

@@ -2,7 +2,7 @@
 import re
 from typing import Annotated, Literal, Optional
 
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field, field_validator
 
 UNSURE_BELOW = 0.8
 
@@ -143,7 +143,7 @@ class Text(BaseModel):
     blocks: list[Block]
 
 
-Kind = Literal["diagram", "math", "chart", "table", "text"]
+Kind = Literal["diagram", "math", "chart", "table", "text", "mixed"]
 
 
 class Look(BaseModel):
@@ -153,16 +153,25 @@ class Look(BaseModel):
 
 
 class Document(BaseModel):
-    """`type` says which one of the other fields is filled."""
+    """`type` says which one of the other fields is filled. A mixed page has parts, in reading order."""
     type: Kind
     table: Optional[Table] = None
     diagram: Optional[Diagram] = None
     math: Optional[Math] = None
     chart: Optional[Chart] = None
     text: Optional[Text] = None
+    parts: list["Document"] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+
+    @field_validator("parts")
+    @classmethod
+    def _one_level(cls, parts):
+        if any(p.type == "mixed" for p in parts):
+            raise ValueError("a part of a mixed page cannot be mixed itself")
+        return parts
 
     def is_empty(self) -> bool:
         return not ((self.table and self.table.rows) or (self.diagram and self.diagram.nodes)
                     or (self.math and self.math.equations) or (self.text and self.text.blocks)
-                    or (self.chart and self.chart.categories and self.chart.series))
+                    or (self.chart and self.chart.categories and self.chart.series)
+                    or any(not p.is_empty() for p in self.parts))

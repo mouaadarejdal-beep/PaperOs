@@ -5,13 +5,14 @@ from pathlib import Path
 
 from lxml import etree
 
+from paperos.exporters.browser import write_pdf
 from paperos.exporters.errors import ExportError
 from paperos.exporters.omml import M, to_omml
 from paperos.latex import clean_latex, problem_with, to_mathml
 from paperos.model import Math
 
 
-def _formulas(math: Math) -> list[str]:
+def formulas(math: Math) -> list[str]:
     out = []
     for i, equation in enumerate(math.equations, 1):
         latex = clean_latex(equation.latex)
@@ -27,23 +28,27 @@ def _formulas(math: Math) -> list[str]:
 
 
 def to_tex(math: Math, path: Path) -> None:
-    body = "\n".join(f"\\[\n{latex}\n\\]" for latex in _formulas(math))
+    body = "\n".join(f"\\[\n{latex}\n\\]" for latex in formulas(math))
     path.write_text("\\documentclass{article}\n\\usepackage{amsmath,amssymb}\n\\begin{document}\n"
                     f"{body}\n\\end{{document}}\n", "utf-8")
 
 
 def to_md(math: Math, path: Path) -> None:
-    path.write_text("\n\n".join(f"$$\n{latex}\n$$" for latex in _formulas(math)) + "\n", "utf-8")
+    path.write_text("\n\n".join(f"$$\n{latex}\n$$" for latex in formulas(math)) + "\n", "utf-8")
 
 
 def to_docx(math: Math, path: Path) -> None:
     from docx import Document
 
     doc = Document()
-    for latex in _formulas(math):
+    add_to(doc, math)
+    doc.save(str(path))
+
+
+def add_to(doc, math: Math) -> None:
+    for latex in formulas(math):
         block = etree.SubElement(doc.add_paragraph()._p, f"{{{M}}}oMathPara", nsmap={"m": M})
         block.append(to_omml(latex))
-    doc.save(str(path))
 
 
 _A = "http://schemas.openxmlformats.org/drawingml/2006/main"
@@ -67,7 +72,7 @@ def to_pptx(math: Math, path: Path) -> None:
 
     deck = Presentation()
     deck.slide_width, deck.slide_height = Emu(12192000), Emu(6858000)
-    for latex in _formulas(math):
+    for latex in formulas(math):
         slide = deck.slides.add_slide(deck.slide_layouts[6])
         equation = to_omml(latex)
         for run in equation.iter(f"{{{M}}}r"):  # PowerPoint keeps the text size inside each run
@@ -86,13 +91,12 @@ def to_pdf(math: Math, path: Path) -> None:
     from pypdf import PdfReader, PdfWriter, Transformation
 
     pages = []
-    for i, latex in enumerate(_formulas(math), 1):
+    for latex in formulas(math):
         buffer = io.BytesIO()
         try:
             mathtext.math_to_image(f"${' '.join(latex.split())}$", buffer, prop=FontProperties(size=20), format="pdf")
-        except (ValueError, RuntimeError) as e:
-            raise ExportError(f"Equation {i} uses LaTeX that the PDF export does not support. "
-                              "Download it as Word and save it as PDF from there.") from e
+        except (ValueError, RuntimeError):  # matrices and systems are beyond it, but not beyond a browser
+            return write_pdf("".join(map(to_mathml, formulas(math))), path, "Equations")
         pages.append(PdfReader(buffer).pages[0])
     width = max(595.0, *(float(p.mediabox.width) + 100 for p in pages))
     height = max(842.0, 120 + sum(float(p.mediabox.height) + 36 for p in pages))

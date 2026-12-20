@@ -24,7 +24,7 @@
     0
   ],
   "diagrams/Screenshot 2026-12-20 031955.png": [
-    "diagram",
+    "mixed",
     0
   ],
   "diagrams/Screenshot 2026-12-20 032031.png": [
@@ -36,7 +36,7 @@
     0
   ],
   "diagrams/WhatsApp Image 2026-12-20 at 3.12.42 AM.jpeg": [
-    "diagram",
+    "mixed",
     0
   ],
   "diagrams/WhatsApp Image 2026-12-20 at 3.12.50 AM.jpeg": [
@@ -73,6 +73,10 @@
   ],
   "text/generated-letter.jpg": [
     "text",
+    0
+  ],
+  "mixed/generated-page.jpg": [
+    "mixed",
     0
   ]
 }
