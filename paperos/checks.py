@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from PIL import Image
 
 from paperos.latex import canonical
-from paperos.model import Diagram, Document, Look, Math, Node, Table
+from paperos.model import Chart, Diagram, Document, Look, Math, Node, Table, Text
 from paperos.reader import Reader, ReaderError
 from paperos.values import parse_value
 
@@ -29,24 +29,38 @@ class CheckedReader:
 
     def read(self, image: Image.Image, kind: str) -> Document:
         with ThreadPoolExecutor(2) as pool:
-            jobs = [pool.submit(r.read, image, kind) for r in (self.first, self.second)]
-        docs, problem = [], None
-        for job in jobs:
+            jobs = [(r, pool.submit(r.read, image, kind)) for r in (self.first, self.second)]
+        answers, problem = [], None
+        for reader, job in jobs:
             try:
-                docs.append(job.result())
+                answers.append((getattr(reader, "rank", 0), job.result()))
             except ReaderError as e:
                 problem = problem or e
+        # When the reads differ, the one from the better model is kept (and the difference highlighted).
+        docs = [doc for _, doc in sorted(answers, key=lambda a: a[0])]
         if not docs:
             raise problem
         best = docs[0]
         if len(docs) == 1:
             best.warnings.append("Only one of the two reads worked, so this result was not double-checked.")
+        else:
+            models = {getattr(r, "used", None) for r in (self.first, self.second)}
+            if len(models) == 1 and None not in models:
+                for doc in docs:
+                    doc.warnings.append("One of the two models was busy, so the same one read the photo twice. "
+                                        "Check this result more carefully.")
+        if len(docs) == 1:
+            pass
         elif best.table and docs[1].table:
             best = _compare_tables(*docs)
         elif best.diagram and docs[1].diagram:
             _compare_diagrams(best, docs[1].diagram)
         elif best.math and docs[1].math:
             _compare_math(best, docs[1].math)
+        elif best.chart and docs[1].chart:
+            _compare_charts(best, docs[1].chart)
+        elif best.text and docs[1].text:
+            _compare_texts(best, docs[1].text)
         if best.table:
             wrong = check_totals(best.table)
             if wrong:
@@ -66,6 +80,28 @@ def _compare_tables(a: Document, b: Document) -> Document:
     _flag(a.table, {(r, c) for r, row in enumerate(ga) for c, text in enumerate(row)
                     if _same(text) != _same(gb[r][c])})
     return a
+
+
+def _compare_charts(doc: Document, other: Chart) -> None:
+    mine = doc.chart
+    if [_same(c) for c in mine.categories] != [_same(c) for c in other.categories] or len(mine.series) != len(other.series):
+        for s in mine.series:
+            for p in s.points:
+                p.confidence = DOUBTFUL
+        doc.warnings.append("The two reads found different categories or series. Check the whole chart.")
+        return
+    for a, b in zip(mine.series, other.series):
+        for p, q in zip(a.points, b.points):
+            if (p.value is None) != (q.value is None) or (p.value is not None and not math.isclose(p.value, q.value, rel_tol=0.05)):
+                p.confidence = DOUBTFUL
+
+
+def _compare_texts(doc: Document, other: Text) -> None:
+    seen = {_same(b.text) for b in other.blocks}
+    everything = " ".join(str(_same(b.text)) for b in other.blocks)  # the reads may split paragraphs differently
+    for b in doc.text.blocks:
+        if _same(b.text) not in seen and str(_same(b.text)) not in everything:
+            b.confidence = DOUBTFUL
 
 
 def _compare_math(doc: Document, other: Math) -> None:

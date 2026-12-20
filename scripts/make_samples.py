@@ -50,5 +50,34 @@ def equations() -> None:
         on_paper(figure, SAMPLES / "equations" / f"{name}.jpg", seed)
 
 
+def charts() -> None:
+    with plt.rc_context({"path.sketch": (1.5, 120, 2), "font.size": 17, "axes.edgecolor": "#20307a",
+                         "xtick.color": "#20307a", "ytick.color": "#20307a", "axes.labelcolor": "#20307a"}):
+        figure, ax = plt.subplots(figsize=(8, 6), layout="constrained")
+        ax.bar(["Mon", "Tue", "Wed", "Thu", "Fri"], [12, 19, 7, 15, 22], color="white", edgecolor="#20307a", linewidth=2)
+        ax.set(title="Coffees per day", ylabel="Coffees", yticks=range(0, 26, 5))
+        on_paper(figure, SAMPLES / "charts" / "generated-bar.jpg", 11)
+        figure, ax = plt.subplots(figsize=(8, 6), layout="constrained")
+        ax.plot(["Jan", "Feb", "Mar", "Apr", "May", "Jun"], [30, 45, 40, 60, 55, 75], color="#20307a", marker="o", linewidth=2)
+        ax.set(title="Pages read", ylabel="Pages", yticks=range(0, 81, 10), ylim=(0, 80))
+        on_paper(figure, SAMPLES / "charts" / "generated-line.jpg", 12)
+
+
+def texts() -> None:
+    pages = {
+        "generated-notes": [("Lab meeting", 34), ("Present: Sara, Omar and Lina", 24), ("- Finish the report by 14 March", 24),
+                            ("- Order 3 new sensors", 24), ("- Book room B204", 24)],
+        "generated-letter": [("Dear Adam,", 26), ("Thank you for lending me your camera.", 26),
+                             ("I will bring it back on Tuesday at 18:30.", 26), ("See you soon!", 26)],
+    }
+    for seed, (name, lines) in enumerate(pages.items(), 21):
+        figure = plt.figure(figsize=(8, 1.2 + 0.8 * len(lines)))
+        for i, (line, size) in enumerate(lines):
+            figure.text(0.08, 1 - (i + 1) / (len(lines) + 1), line, fontsize=size, va="center")
+        on_paper(figure, SAMPLES / "text" / f"{name}.jpg", seed)
+
+
 if __name__ == "__main__":
     equations()
+    charts()
+    texts()

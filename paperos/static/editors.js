@@ -164,4 +164,79 @@ function math(doc, box, changed) {
     } })));
 }
 
-export const editors = { table, diagram, math };
+// "14,5" and "14.5" are the same number; "1,200" is a thousand.
+function toNumber(text) {
+  const plain = text.trim().replace(/\s/g, "");
+  const value = Number(/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(plain) ? plain.replace(/,/g, "") : plain.replace(",", "."));
+  return plain && Number.isFinite(value) ? value : null;
+}
+
+function chart(doc, box, changed) {
+  const c = doc.chart;
+  const redraw = preview(doc, box);
+  const grid = make("table");
+  const cell = (text, write, unsure) => {
+    const td = make("td", { textContent: text, contentEditable: "plaintext-only" });
+    td.classList.toggle("unsure", !!unsure);
+    td.oninput = () => { write(td.innerText.trim()); td.classList.remove("unsure"); changed(); redraw(); };
+    td.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); td.oninput(); td.blur(); } };
+    return td;
+  };
+  const draw = () => grid.replaceChildren(
+    make("tr", {}, cell(c.x_label, (t) => { c.x_label = t; }),
+      ...c.series.map((s) => cell(s.name || (c.series.length === 1 ? c.y_label : ""), (t) => { s.name = t; }))),
+    ...c.categories.map((name, i) => make("tr", {}, cell(name, (t) => { c.categories[i] = t; }),
+      ...c.series.map((s) => {
+        const point = s.points[i];
+        return cell(point.value ?? "", (t) => { point.value = toNumber(t); point.confidence = 1; }, point.confidence < UNSURE_BELOW);
+      }))));
+  draw();
+  const field = (label, key) => make("label", {}, label,
+    make("input", { value: c[key], oninput: (e) => { c[key] = e.target.value; redraw(); } }));
+  box.append(
+    make("p", { className: "hint", textContent: "Values are measured on the drawing, so they are estimates." }),
+    make("div", { className: "fields" },
+      make("label", {}, "Type", choice([["bar", "Bars"], ["line", "Line"]], c.kind, (v) => { c.kind = v; redraw(); })),
+      field("Title", "title"), field("Vertical axis", "y_label")),
+    grid,
+    make("div", { className: "tools" },
+      make("button", { type: "button", textContent: "Add row", onclick: () => {
+        c.categories.push("");
+        for (const s of c.series) s.points.push({ value: null, confidence: 1 });
+        draw(); redraw();
+      } }),
+      make("button", { type: "button", textContent: "Delete last row", onclick: () => {
+        if (c.categories.length < 2) return;
+        c.categories.pop();
+        for (const s of c.series) s.points.pop();
+        draw(); changed(); redraw();
+      } })));
+}
+
+const BLOCKS = [["heading", "Heading"], ["paragraph", "Paragraph"], ["bullet", "Bullet"], ["number", "Numbered"]];
+
+function text(doc, box, changed) {
+  const list = make("div", { className: "list text" });
+  const draw = () => list.replaceChildren(...doc.text.blocks.map((block) => {
+    const row = make("div", {},
+      choice(BLOCKS, block.kind, (v) => { block.kind = v; row.dataset.kind = v; }),
+      make("textarea", { value: block.text, rows: Math.max(1, Math.ceil(block.text.length / 48)), ariaLabel: "Text", oninput: (e) => {
+        block.text = e.target.value;
+        block.confidence = 1;
+        row.classList.remove("unsure");
+        changed();
+      } }),
+      small("Delete", "\u00d7", () => { doc.text.blocks = doc.text.blocks.filter((x) => x !== block); draw(); changed(); }));
+    row.dataset.kind = block.kind;
+    row.classList.toggle("unsure", block.confidence < UNSURE_BELOW);
+    return row;
+  }));
+  draw();
+  box.append(list, make("div", { className: "tools" }, make("button", { type: "button", textContent: "Add paragraph", onclick: () => {
+    doc.text.blocks.push({ kind: "paragraph", text: "", confidence: 1 });
+    draw();
+    list.lastChild.querySelector("textarea").focus();
+  } })));
+}
+
+export const editors = { table, diagram, math, chart, text };

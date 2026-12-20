@@ -58,5 +58,21 @@
   "equations/generated-sum.jpg": [
     "math",
     0
+  ],
+  "charts/generated-bar.jpg": [
+    "chart",
+    0
+  ],
+  "charts/generated-line.jpg": [
+    "chart",
+    0
+  ],
+  "text/generated-notes.jpg": [
+    "text",
+    0
+  ],
+  "text/generated-letter.jpg": [
+    "text",
+    0
   ]
 }

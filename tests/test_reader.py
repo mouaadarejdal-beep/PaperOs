@@ -6,7 +6,7 @@ import pytest
 from google.genai import errors
 from PIL import Image
 
-from paperos.reader import GeminiReader, ReaderError
+from paperos.reader import LAST_RESORT, GeminiReader, ReaderError
 
 ANSWER = '{"rows": [[{"text": "hi"}]]}'
 IMAGE = Image.new("RGB", (10, 10))
@@ -18,6 +18,7 @@ def busy(code=503):
 
 def reader(replies, models=("first", "second")):
     r = GeminiReader("fake-key", models)
+    r.wait = 0
     calls = []
 
     def generate_content(model, **kwargs):
@@ -39,17 +40,16 @@ def test_falls_back_to_next_model(problem):
 
 
 def test_all_busy_gives_readable_error():
-    r, _ = reader({"first": busy(), "second": httpx2.ReadTimeout("slow")})
+    r, _ = reader({"first": busy(), "second": httpx2.ReadTimeout("slow"), LAST_RESORT: busy()})
     with pytest.raises(ReaderError, match="busy|slow"):
         r.read(IMAGE, "table")
 
 
-def test_waits_once_when_every_model_is_at_its_limit():
-    r, calls = reader({"first": busy(429), "second": busy(429)})
-    r.wait = 0
+def test_weak_model_is_only_used_after_a_second_try():
+    r, calls = reader({"first": busy(429), "second": busy(), LAST_RESORT: busy()})
     with pytest.raises(ReaderError, match="limit"):
         r.read(IMAGE, "table")
-    assert calls == ["first", "second"] * 2
+    assert calls == ["first", "second"] * 2 + [LAST_RESORT]
 
 
 def test_bad_key_does_not_try_other_models():

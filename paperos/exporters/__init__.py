@@ -2,7 +2,7 @@
 from pathlib import Path
 from typing import Callable, NamedTuple
 
-from paperos.exporters import diagram, math, table
+from paperos.exporters import chart, diagram, math, table, text
 from paperos.exporters.errors import ExportError  # noqa: F401
 from paperos.model import Document
 
@@ -26,6 +26,15 @@ FORMATS: dict[str, dict[str, Format]] = {
         "md": Format("Markdown", lambda d, p: math.to_md(d.math, p)),
         "pdf": Format("PDF", lambda d, p: math.to_pdf(d.math, p)),
     },
+    "chart": {
+        "xlsx": Format("Excel", lambda d, p: chart.to_xlsx(d.chart, p)),
+        "csv": Format("CSV", lambda d, p: chart.to_csv(d.chart, p)),
+        "py": Format("Python", lambda d, p: chart.to_py(d.chart, p)),
+    },
+    "text": {
+        "docx": Format("Word", lambda d, p: text.to_docx(d.text, p)),
+        "txt": Format("TXT", lambda d, p: text.to_txt(d.text, p)),
+    },
     "table": {
         "xlsx": Format("Excel", lambda d, p: table.to_xlsx(d.table, p)),
         "csv": Format("CSV", lambda d, p: table.to_csv(d.table, p)),
@@ -36,4 +45,5 @@ FORMATS: dict[str, dict[str, Format]] = {
 PREVIEWS: dict[str, Callable[[Document], str]] = {
     "diagram": lambda d: diagram.svg_text(d.diagram),
     "math": lambda d: math.preview(d.math),
+    "chart": lambda d: chart.to_svg_text(d.chart),
 }

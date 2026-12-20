@@ -4,7 +4,7 @@ import logging
 import os
 import time
 from pathlib import Path
-from typing import Literal, Protocol, Sequence, TypeVar
+from typing import Literal, Optional, Protocol, Sequence, TypeVar
 
 from dotenv import load_dotenv
 from PIL import Image, ImageDraw, ImageFont
@@ -12,15 +12,18 @@ from PIL import Image, ImageDraw, ImageFont
 from pydantic import BaseModel, Field
 
 from paperos.latex import clean_latex
-from paperos.model import Diagram, Document, Edge, Equation, Kind, Look, Math, Node, Table
+from paperos.model import (Block, Chart, Diagram, Document, Edge, Equation, Kind, Look, Math, Node, Point, Series, Table,
+                           Text)
 
-# Tried in order: when a model is overloaded or slow, the next one takes over.
-DEFAULT_MODELS = "gemini-2.5-flash,gemini-3.1-flash-lite"
-# A different model for the second read, so that both rarely make the same mistake.
-SECOND_MODELS = "gemini-3.5-flash-lite,gemini-3.1-flash-lite"
+# Each photo is read by two different models, so that both rarely make the same mistake.
+# When a model is busy, the other good one takes over, then both are tried again after a short wait.
+DEFAULT_MODELS = "gemini-2.5-flash,gemini-3.5-flash-lite"
+SECOND_MODELS = "gemini-3.5-flash-lite,gemini-2.5-flash"
+# Clearly worse at drawings, so only used when the others stay busy.
+LAST_RESORT = "gemini-3.1-flash-lite"
 TIMEOUT_MS = 25_000
-# Tokens a model may spend on reasoning first. Following arrows needs it; tables are read well without.
-THINKING = {"diagram": 4096}
+# Tokens a model may spend on reasoning first. Following arrows needs it; so does measuring bars. The rest is read well without.
+THINKING = {"diagram": 4096, "chart": 4096}
 
 log = logging.getLogger(__name__)
 T = TypeVar("T", bound=BaseModel)
@@ -71,6 +74,39 @@ class _MathAnswer(BaseModel):
     equations: list[str] = Field(description="LaTeX of each equation, without $ signs")
 
 
+class _Line(BaseModel):
+    name: str = Field(description="Name in the legend, or empty")
+    values: list[Optional[float]] = Field(description="One value per category, read against the axis; null if absent")
+
+
+class _ChartAnswer(BaseModel):
+    kind: Literal["bar", "line"]
+    title: str
+    x_label: str
+    y_label: str
+    categories: list[str] = Field(description="Labels along the horizontal axis, from left to right")
+    series: list[_Line]
+
+
+class _Piece(BaseModel):
+    kind: Literal["heading", "paragraph", "bullet", "number"]
+    text: str
+
+
+class _TextAnswer(BaseModel):
+    blocks: list[_Piece]
+
+
+def _to_chart(answer: _ChartAnswer, image: Image.Image) -> Chart:
+    size = len(answer.categories)
+    series = [Series(name=s.name, points=[Point(value=v) for v in (s.values + [None] * size)[:size]]) for s in answer.series]
+    return Chart(**answer.model_dump(exclude={"series"}), series=series)
+
+
+def _to_text(answer: _TextAnswer, image: Image.Image) -> Text:
+    return Text(blocks=[Block(kind=b.kind, text=b.text.strip()) for b in answer.blocks if b.text.strip()])
+
+
 def _to_diagram(answer: _DiagramAnswer, image: Image.Image) -> Diagram:
     scale = 1000 / max(image.size)
     width, height = image.width * scale, image.height * scale
@@ -117,6 +153,21 @@ Write each equation on the page as LaTeX, from top to bottom. One entry per equa
 - Watch for pairs that look alike: \\psi and \\varphi, v and \\nu, x and \\times, 1 and l, z and 2, h and \\hbar.
 - In quantum notation such as |\\psi\\rangle or \\langle a|b\\rangle, write the brackets as \\langle and \\rangle, not < and >.
 """, _MathAnswer, lambda answer, image: Math(equations=[Equation(latex=clean_latex(x)) for x in answer.equations])),
+    "chart": (_COPY + """
+Read the data of this bar or line chart.
+- First find the numbers on the vertical axis and where each one sits. Then, for every bar or point, compare the height of
+  its top with the two nearest numbers of the axis and interpolate. The page may be tilted: follow the axis, not the image edge.
+- A value written next to a bar or point wins over the estimate.
+- Copy title and axis labels as written, or leave them empty. The x axis label is the name of the axis, not a category.
+- A straight trend line drawn over bars is not data: leave it out. Use kind "bar" whenever there are bars.
+""", _ChartAnswer, _to_chart),
+    "text": (_COPY + """
+Transcribe all the writing on the page in reading order, word for word, in its own language. Keep spelling mistakes.
+- heading: a title, usually larger or underlined. bullet: an item after a dash, dot or star. number: an item after a number.
+  paragraph: everything else.
+- Leave out the bullet sign or the number itself. Put lines that continue the same sentence in one paragraph.
+- Skip words that are crossed out, and writing that shows through from the back of the page.
+""", _TextAnswer, _to_text),
 }
 
 
@@ -137,7 +188,14 @@ class GeminiReader:
         self.client = genai.Client(api_key=api_key, http_options=types.HttpOptions(
             timeout=TIMEOUT_MS, retry_options=types.HttpRetryOptions(attempts=1)))
         self.models = models
-        self.wait = float(os.environ.get("GEMINI_WAIT") or 8)  # seconds, when every model is at its limit
+        self.wait = float(os.environ.get("GEMINI_WAIT") or 8)  # seconds, when every model is busy
+        self.used = None  # the model behind the last answer
+
+    @property
+    def rank(self) -> int:
+        """0 for the best model, higher for weaker ones."""
+        order = [*DEFAULT_MODELS.split(","), LAST_RESORT]
+        return order.index(self.used) if self.used in order else 0
 
     def look(self, image: Image.Image) -> Look:
         answer = self._ask(_four_turns(image), LOOK_PROMPT, _LookAnswer)
@@ -164,26 +222,28 @@ class GeminiReader:
         for round_ in range(2):
             if round_:
                 time.sleep(self.wait)
-            problem, at_limit = "", False
-            for model in self.models:
+            problem, busy = "", False
+            for model in (*self.models, *([LAST_RESORT] if round_ else [])):
                 try:
                     answer = self.client.models.generate_content(
                         model=model,
                         contents=[types.Part.from_bytes(data=buffer.getvalue(), mime_type="image/jpeg"), prompt],
                         config=config,
                     )
-                    return shape.model_validate_json(answer.text or "")
+                    result = shape.model_validate_json(answer.text or "")
+                    self.used = model
+                    return result
                 except errors.APIError as e:
                     if e.code not in (404, 429, 500, 503, 504):
                         raise ReaderError(f"Gemini refused the request: {e.message}") from e
-                    at_limit = at_limit or e.code == 429
+                    busy = busy or e.code in (429, 503)
                     problem = f"Gemini is busy or over its limit ({e.code}). Try again in a minute."
                 except httpx2.TransportError:
                     problem = "Gemini was too slow or the connection dropped. Try again."
                 except ValueError:
                     problem = "Gemini's answer was incomplete. Try again or use a clearer photo."
                 log.warning("%s failed: %s", model, problem)
-            if not at_limit:
+            if not busy:
                 break
         raise ReaderError(problem)
 

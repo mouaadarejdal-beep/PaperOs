@@ -11,7 +11,7 @@ PaperOS turns a photo of paper (diagrams, equations, charts, tables, text) into 
 ```
 py -3.12 -m venv .venv; .venv\Scripts\python -m pip install -r requirements-dev.txt
 .venv\Scripts\python -m pytest -m "not live"          # offline tests, seconds
-.venv\Scripts\python -m pytest -m live -n 4           # reads samples/ with the real Gemini API
+.venv\Scripts\python -m pytest -m live -n 3 tests/test_m3_diagrams.py   # reads samples/ with the real Gemini API
 .venv\Scripts\python -m pytest tests/test_m1_tables.py -k parse_value   # a single test
 .venv\Scripts\python -m paperos photo.jpg -o table.xlsx   # the extension picks the format
 .venv\Scripts\python -m paperos serve                  # web app on http://127.0.0.1:8000
@@ -29,18 +29,21 @@ Every photo is read twice by two different models (`paperos/checks.py`). Shapes,
 
 ## Architecture
 
-Web UI -> FastAPI (Python) -> image cleanup (rotate, contrast) -> AI reader (Gemini, swappable) -> middle JSON -> one exporter per output format.
+Web UI -> FastAPI (Python) -> image cleanup (rotate, straighten, contrast) -> AI reader (Gemini, swappable) -> middle JSON -> one exporter per output format.
 
 - The middle JSON is the contract between reading and exporting: the image is read once, exporters work only from the JSON, and nothing outside the reader should depend on Gemini.
 - The review page (image next to result, fix errors, then export) edits that same data, so exports must reflect the user's corrections.
 - Test samples go in `samples/<type>/` (e.g. `samples/tables`) with hand-made expected values, which the acceptance criteria are measured against.
 
-## Where the documents disagree
+## Decisions
 
-`plan.md` and `research.md` differ on two points. Follow the plan unless the user says otherwise, and raise them before building the part concerned:
+`plan.md` and `research.md` disagreed on two points, settled with the user on 2026-12-20:
 
-- **Reader:** the plan uses Gemini; the research recommends Docling (local OCR pipeline), with a vision model only as a cross-checked fallback because such models can silently return wrong numbers.
-- **Middle JSON:** the plan does not say whose schema; the research recommends adopting Docling's `DoclingDocument` rather than inventing one, extended with per-cell confidence and raw text alongside the parsed value.
+- **Reader:** Gemini, not Docling. The research's warning about silent wrong numbers is answered by the double read.
+- **Middle JSON:** our own small models in `paperos/model.py`, since Docling is not used.
+
+Accepted test tolerances: diagram labels of six or more letters may be two letters off, and an extra arrow is accepted if it is highlighted. Missing or reversed arrows, shapes and silent wrong numbers are failures.
+
 ## rules :
 - one a task is done and test confirmed commit it with a clear msg to github.
 

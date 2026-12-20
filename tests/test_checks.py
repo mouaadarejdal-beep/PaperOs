@@ -73,6 +73,24 @@ def test_one_failed_read_still_gives_a_result_with_a_warning():
         assert got.table.grid() == GOOD and got.warnings
 
 
+def test_same_model_twice_is_reported():
+    one, two, three = Fake(doc(GOOD)), Fake(doc(GOOD)), Fake(doc(GOOD))
+    one.used = two.used = "a"
+    three.used = "b"
+    assert "same one" in CheckedReader(one, two).read(IMAGE, "table").warnings[0]
+    one.answer = doc(GOOD)
+    assert CheckedReader(one, three).read(IMAGE, "table").warnings == []
+
+
+def test_better_model_wins_when_totals_do_not_decide():
+    weak, strong = Fake(doc([["a", "b"], ["1", "2"]])), Fake(doc([["a", "b"], ["1", "7"]]))
+    weak.rank, strong.rank = 1, 0
+    for pair in ((weak, strong), (strong, weak)):
+        got = CheckedReader(*pair).read(IMAGE, "table")
+        assert got.table.grid()[1] == ["1", "7"] and unsure(got) == {(1, 1)}
+        strong.answer, weak.answer = doc([["a", "b"], ["1", "7"]]), doc([["a", "b"], ["1", "2"]])
+
+
 def test_tables_without_totals_are_left_alone():
     assert check_totals(doc([["a", "b"], ["1", "2"], ["3", "9"]]).table) == set()
     assert check_totals(doc([["Item", "Total"], ["pen", "5"]]).table) == set()

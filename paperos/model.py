@@ -1,13 +1,17 @@
 """The middle JSON: the only thing readers produce and exporters consume."""
-from typing import Literal, Optional
+import re
+from typing import Annotated, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 UNSURE_BELOW = 0.8
 
+# Office files cannot contain control characters, so they never enter the middle JSON.
+Str = Annotated[str, AfterValidator(lambda s: re.sub(r"[\x00-\x08\x0b-\x1f\x7f\ufffe\uffff]", "", s))]
+
 
 class Cell(BaseModel):
-    text: str = Field("", description="Exactly what is written, including currency signs. Empty if blank.")
+    text: Str = Field("", description="Exactly what is written, including currency signs. Empty if blank.")
     colspan: int = Field(1, ge=1, le=100)
     rowspan: int = Field(1, ge=1, le=1000)
     confidence: float = Field(1.0, description="0 to 1: how sure you are of every character")
@@ -48,7 +52,7 @@ class Table(BaseModel):
 
 class Node(BaseModel):
     id: str
-    text: str = ""
+    text: Str = ""
     shape: Literal["rectangle", "rounded", "ellipse", "diamond", "cylinder", "person", "text"] = "rectangle"
     x: float  # top-left corner
     y: float
@@ -68,7 +72,7 @@ class Node(BaseModel):
 class Edge(BaseModel):
     source: str
     target: str
-    label: str = ""
+    label: Str = ""
     arrow: Literal["forward", "both", "none"] = "forward"
     confidence: float = 1.0
 
@@ -101,12 +105,42 @@ class Diagram(BaseModel):
 
 
 class Equation(BaseModel):
-    latex: str
+    latex: Str
     confidence: float = 1.0
 
 
 class Math(BaseModel):
     equations: list[Equation]
+
+
+class Point(BaseModel):
+    value: Optional[float] = Field(None, allow_inf_nan=False)
+    confidence: float = 1.0
+
+
+class Series(BaseModel):
+    name: Str = ""
+    points: list[Point]
+
+
+class Chart(BaseModel):
+    """Every series has one point per category."""
+    kind: Literal["bar", "line"]
+    title: Str = ""
+    x_label: Str = ""
+    y_label: Str = ""
+    categories: list[Str]
+    series: list[Series]
+
+
+class Block(BaseModel):
+    kind: Literal["heading", "paragraph", "bullet", "number"] = "paragraph"
+    text: Str
+    confidence: float = 1.0
+
+
+class Text(BaseModel):
+    blocks: list[Block]
 
 
 Kind = Literal["diagram", "math", "chart", "table", "text"]
@@ -124,8 +158,11 @@ class Document(BaseModel):
     table: Optional[Table] = None
     diagram: Optional[Diagram] = None
     math: Optional[Math] = None
+    chart: Optional[Chart] = None
+    text: Optional[Text] = None
     warnings: list[str] = Field(default_factory=list)
 
     def is_empty(self) -> bool:
         return not ((self.table and self.table.rows) or (self.diagram and self.diagram.nodes)
-                    or (self.math and self.math.equations))
+                    or (self.math and self.math.equations) or (self.text and self.text.blocks)
+                    or (self.chart and self.chart.categories and self.chart.series))

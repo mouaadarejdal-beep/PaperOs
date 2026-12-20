@@ -166,6 +166,18 @@ def label(node, patterns):
     return next((p for p in patterns if p.isalnum() and len(p) >= 6 and typos(text, p) <= 2), text)
 
 
+def not_highlighted(extra, flagged):
+    """Agreed with the user: an arrow too many is accepted if it is highlighted, since it takes one click to delete."""
+    flagged = list(flagged)
+    return [e for e in extra if e not in flagged or flagged.remove(e)]
+
+
+def test_only_highlighted_extra_arrows_are_accepted():
+    a, b = ("x", "y", ""), ("y", "x", "")
+    assert not_highlighted([a], [a]) == []
+    assert not_highlighted([a, a], [a]) == [a] and not_highlighted([b], [a]) == [b]
+
+
 def test_label_tolerance():
     d = lambda t: label(node("x", t), ["backendservice", "db1", "fail"])
     assert d("Backerd service") == "backendservice"
@@ -179,11 +191,13 @@ def test_sample_diagram(name, tmp_path):
     d, want = doc.diagram, DIAGRAMS[name]
     by_id = {n.id: label(n, want["nodes"]) for n in d.nodes}
     nodes = match_all([(t,) for t in by_id.values()], [(p,) for p in want["nodes"]])
-    edges = match_all([(by_id[e.source], by_id[e.target], clean(e.label)) for e in d.edges], want["edges"])
+    named = [((by_id[e.source], by_id[e.target], clean(e.label)), e.confidence < UNSURE_BELOW) for e in d.edges]
+    edges = match_all([key for key, _ in named], want["edges"])
+    edges["extra"] = not_highlighted(edges["extra"], [key for key, flagged in named if flagged])
     unsure = [(by_id[e.source], by_id[e.target]) for e in d.edges if e.confidence < UNSURE_BELOW]
     print("unsure:", unsure, "warnings:", doc.warnings)
     none = {"missing": [], "extra": []}
     assert (nodes, edges) == (none, none), f"unsure: {unsure}"
     out = tmp_path / "d.drawio"
     to_drawio(d, out)
-    assert len([c for c in cells(out).values() if c.get("edge")]) == len(want["edges"])
+    assert len([c for c in cells(out).values() if c.get("edge")]) == len(d.edges)

@@ -120,16 +120,16 @@ def test_type_and_orientation_of_samples(name):
 def test_backup_model_also_sees_rotation(name, turned):
     import os
     from paperos.cleanup import clean_image
-    from paperos.reader import SECOND_MODELS, GeminiReader
+    from paperos.reader import LAST_RESORT, GeminiReader
     image = upright(clean_image(SAMPLES / name), turned)
-    look = GeminiReader(os.environ["GEMINI_API_KEY"], SECOND_MODELS.split(",")).look(image)
+    look = GeminiReader(os.environ["GEMINI_API_KEY"], [LAST_RESORT]).look(image)
     assert (look.turns + turned) % 4 == TYPES[name][1]
 
 
 @pytest.mark.live
 def test_browser_full_flow_with_real_photo(page, tmp_path):
     page.set_input_files("input[type=file]", TABLE_PHOTO)
-    page.wait_for_selector("#review table", timeout=30_000)
+    page.wait_for_selector("#review table", timeout=110_000)  # includes pauses for the rate limit
     cell = page.locator("#review tr").nth(1).locator("td, th").nth(1)
     cell.click()
     page.keyboard.press("Control+A")

@@ -3,7 +3,7 @@ from typing import Optional
 
 from PIL import Image
 
-from paperos.cleanup import clean_image
+from paperos.cleanup import clean_image, straighten
 from paperos.model import Document
 from paperos.reader import ReaderError, get_reader
 
@@ -19,7 +19,7 @@ def read_photo(source, kind: Optional[str] = None) -> tuple[Image.Image, Documen
     reader = get_reader()
     image = clean_image(source)
     look = reader.look(image)
-    image = upright(image, look.turns)
+    image = straighten(upright(image, look.turns))
     document = reader.read(image, kind or look.type)
     if document.is_empty():
         raise ReaderError(f"No {document.type} found in this image. Try a closer, sharper photo or pick another type.")
