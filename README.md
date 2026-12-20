@@ -58,4 +58,4 @@ A read usually takes 3 to 15 seconds, longer when Gemini is busy. The free Gemin
 
 The browser tests use Microsoft Edge. Tests that need Word, PowerPoint, Excel or LaTeX are skipped when the program is missing.
 
-Files in `samples/` whose name starts with `generated-` were drawn by `scripts/make_samples.py` in a handwriting font. The others are real photos and screenshots. How the code is organised is described in `CLAUDE.md`.
+Files in `samples/` whose name starts with `generated-` were drawn by `scripts/make_samples.py` in a handwriting font. The others are real photos and screenshots. How the code is organised is described in `docs/plan.md`.
