@@ -2,7 +2,8 @@
 from pathlib import Path
 from typing import Callable, NamedTuple
 
-from paperos.exporters import diagram, table
+from paperos.exporters import diagram, math, table
+from paperos.exporters.errors import ExportError  # noqa: F401
 from paperos.model import Document
 
 
@@ -18,6 +19,13 @@ FORMATS: dict[str, dict[str, Format]] = {
         "svg": Format("SVG", lambda d, p: diagram.to_svg(d.diagram, p)),
         "pdf": Format("PDF", lambda d, p: diagram.to_pdf(d.diagram, p)),
     },
+    "math": {
+        "docx": Format("Word", lambda d, p: math.to_docx(d.math, p)),
+        "pptx": Format("PowerPoint", lambda d, p: math.to_pptx(d.math, p)),
+        "tex": Format("LaTeX", lambda d, p: math.to_tex(d.math, p)),
+        "md": Format("Markdown", lambda d, p: math.to_md(d.math, p)),
+        "pdf": Format("PDF", lambda d, p: math.to_pdf(d.math, p)),
+    },
     "table": {
         "xlsx": Format("Excel", lambda d, p: table.to_xlsx(d.table, p)),
         "csv": Format("CSV", lambda d, p: table.to_csv(d.table, p)),
@@ -27,4 +35,5 @@ FORMATS: dict[str, dict[str, Format]] = {
 # What the review page shows while the user edits, for types where the data alone is hard to picture.
 PREVIEWS: dict[str, Callable[[Document], str]] = {
     "diagram": lambda d: diagram.svg_text(d.diagram),
+    "math": lambda d: math.preview(d.math),
 }

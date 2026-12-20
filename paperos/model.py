@@ -100,6 +100,15 @@ class Diagram(BaseModel):
         return d
 
 
+class Equation(BaseModel):
+    latex: str
+    confidence: float = 1.0
+
+
+class Math(BaseModel):
+    equations: list[Equation]
+
+
 Kind = Literal["diagram", "math", "chart", "table", "text"]
 
 
@@ -114,7 +123,9 @@ class Document(BaseModel):
     type: Kind
     table: Optional[Table] = None
     diagram: Optional[Diagram] = None
+    math: Optional[Math] = None
     warnings: list[str] = Field(default_factory=list)
 
     def is_empty(self) -> bool:
-        return not ((self.table and self.table.rows) or (self.diagram and self.diagram.nodes))
+        return not ((self.table and self.table.rows) or (self.diagram and self.diagram.nodes)
+                    or (self.math and self.math.equations))

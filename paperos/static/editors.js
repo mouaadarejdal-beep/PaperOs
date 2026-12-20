@@ -63,7 +63,7 @@ function preview(doc, box) {
     }).catch(() => null);
     if (mine !== turn) return;
     if (!answer?.ok) return frame.replaceChildren();
-    const picture = new DOMParser().parseFromString(await answer.text(), "image/svg+xml").documentElement;
+    const picture = new DOMParser().parseFromString(await answer.text(), "application/xml").documentElement;
     if (mine === turn) frame.replaceChildren(document.importNode(picture, true));
   };
   draw();
@@ -136,4 +136,32 @@ function diagram(doc, box, changed) {
     } })));
 }
 
-export const editors = { table, diagram };
+function math(doc, box, changed) {
+  const redraw = preview(doc, box);
+  const list = make("div", { className: "list" });
+  const draw = () => list.replaceChildren(...doc.math.equations.map((equation) => {
+    const row = make("div", {},
+      make("textarea", { value: equation.latex, rows: 2, spellcheck: false, ariaLabel: "LaTeX", oninput: (e) => {
+        equation.latex = e.target.value;
+        equation.confidence = 1;
+        row.classList.remove("unsure");
+        changed();
+        redraw();
+      } }),
+      small("Delete", "\u00d7", () => {
+        doc.math.equations = doc.math.equations.filter((x) => x !== equation);
+        draw(); changed(); redraw();
+      }));
+    row.classList.toggle("unsure", equation.confidence < UNSURE_BELOW);
+    return row;
+  }));
+  draw();
+  box.append(make("h2", { textContent: "LaTeX" }), list,
+    make("div", { className: "tools" }, make("button", { type: "button", textContent: "Add equation", onclick: () => {
+      doc.math.equations.push({ latex: "", confidence: 1 });
+      draw();
+      list.lastChild.firstChild.focus();
+    } })));
+}
+
+export const editors = { table, diagram, math };

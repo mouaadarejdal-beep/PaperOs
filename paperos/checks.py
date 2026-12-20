@@ -8,7 +8,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image
 
-from paperos.model import Diagram, Document, Look, Node, Table
+from paperos.latex import canonical
+from paperos.model import Diagram, Document, Look, Math, Node, Table
 from paperos.reader import Reader, ReaderError
 from paperos.values import parse_value
 
@@ -44,6 +45,8 @@ class CheckedReader:
             best = _compare_tables(*docs)
         elif best.diagram and docs[1].diagram:
             _compare_diagrams(best, docs[1].diagram)
+        elif best.math and docs[1].math:
+            _compare_math(best, docs[1].math)
         if best.table:
             wrong = check_totals(best.table)
             if wrong:
@@ -63,6 +66,16 @@ def _compare_tables(a: Document, b: Document) -> Document:
     _flag(a.table, {(r, c) for r, row in enumerate(ga) for c, text in enumerate(row)
                     if _same(text) != _same(gb[r][c])})
     return a
+
+
+def _compare_math(doc: Document, other: Math) -> None:
+    mine = doc.math.equations
+    seen = [canonical(e.latex) for e in other.equations]
+    for e in mine:
+        if canonical(e.latex) not in seen:
+            e.confidence = DOUBTFUL
+    if len(mine) != len(seen):
+        doc.warnings.append("The two reads found a different number of equations. Check that none is missing.")
 
 
 def _compare_diagrams(doc: Document, other: Diagram) -> None:

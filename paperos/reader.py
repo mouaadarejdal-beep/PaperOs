@@ -11,7 +11,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 from pydantic import BaseModel, Field
 
-from paperos.model import Diagram, Document, Edge, Kind, Look, Node, Table
+from paperos.latex import clean_latex
+from paperos.model import Diagram, Document, Edge, Equation, Kind, Look, Math, Node, Table
 
 # Tried in order: when a model is overloaded or slow, the next one takes over.
 DEFAULT_MODELS = "gemini-2.5-flash,gemini-3.1-flash-lite"
@@ -66,6 +67,10 @@ class _DiagramAnswer(BaseModel):
     edges: list[_Arrow]
 
 
+class _MathAnswer(BaseModel):
+    equations: list[str] = Field(description="LaTeX of each equation, without $ signs")
+
+
 def _to_diagram(answer: _DiagramAnswer, image: Image.Image) -> Diagram:
     scale = 1000 / max(image.size)
     width, height = image.width * scale, image.height * scale
@@ -104,6 +109,14 @@ List every shape on the page, then every line that joins two shapes.
 - Before answering, go around every shape once more and check that each line touching it is in the list, also the lines
   that cross another line.
 """, _DiagramAnswer, _to_diagram),
+    "math": (_COPY + """
+Write each equation on the page as LaTeX, from top to bottom. One entry per equation or per line of a derivation.
+- Use standard LaTeX and amsmath commands only, without $ signs or an equation environment.
+- Copy the symbols that are written, even if the equation looks wrong. Do not solve or simplify it.
+- The lines of ruled paper are not fraction bars or minus signs.
+- Watch for pairs that look alike: \\psi and \\varphi, v and \\nu, x and \\times, 1 and l, z and 2, h and \\hbar.
+- In quantum notation such as |\\psi\\rangle or \\langle a|b\\rangle, write the brackets as \\langle and \\rangle, not < and >.
+""", _MathAnswer, lambda answer, image: Math(equations=[Equation(latex=clean_latex(x)) for x in answer.equations])),
 }
 
 

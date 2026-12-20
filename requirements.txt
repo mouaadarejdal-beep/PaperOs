@@ -13,3 +13,5 @@ python-pptx
 latex2mathml
 matplotlib
 reportlab
+pypdf
+lxml

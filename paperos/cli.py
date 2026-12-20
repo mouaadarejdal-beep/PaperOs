@@ -3,7 +3,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from paperos.exporters import FORMATS
+from paperos.exporters import FORMATS, ExportError
 from paperos.pipeline import read_photo
 from paperos.reader import ReaderError
 
@@ -26,7 +26,7 @@ def main(argv=None) -> int:
         if not fmt:
             raise ReaderError(f"A {doc.type} can be saved as: {', '.join(formats)}.")
         fmt.write(doc, output)
-    except (ReaderError, OSError) as e:
+    except (ReaderError, ExportError, OSError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
     for warning in doc.warnings:

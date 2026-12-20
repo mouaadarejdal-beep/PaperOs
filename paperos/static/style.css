@@ -84,3 +84,7 @@ figure img { display: block; max-width: 100%; max-height: calc(100vh - 100px); m
 .list input { flex: 1 1 60px; min-width: 60px; }
 .list select { flex: 0 1 auto; min-width: 0; max-width: 34%; }
 .list button { padding: 3px 10px; }
+.formulas { color: #1b2040; padding: 18px; display: grid; gap: 14px; }
+.formulas math { font-size: 24px; }
+.formulas p { margin: 0; color: #a3162c; }
+.list textarea { flex: 1; min-width: 0; resize: vertical; font-family: Consolas, monospace; }

@@ -9,7 +9,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 
-from paperos.exporters import FORMATS, PREVIEWS
+from paperos.exporters import FORMATS, PREVIEWS, ExportError
 from paperos.model import Document, Kind
 from paperos.pipeline import read_photo
 from paperos.reader import ReaderError
@@ -48,7 +48,10 @@ def export(format_id: str, document: Document):
         raise HTTPException(404, f"A {document.type} cannot be exported as {format_id}.")
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / f"{document.type}.{format_id}"
-        fmt.write(document, path)
+        try:
+            fmt.write(document, path)
+        except ExportError as e:
+            raise HTTPException(422, str(e))
         data = path.read_bytes()
     return Response(data, media_type="application/octet-stream",
                     headers={"Content-Disposition": f'attachment; filename="{path.name}"'})
@@ -58,7 +61,7 @@ def export(format_id: str, document: Document):
 def preview(document: Document):
     if document.type not in PREVIEWS or document.is_empty():
         raise HTTPException(404, "Nothing to show yet.")
-    return Response(PREVIEWS[document.type](document), media_type="image/svg+xml")
+    return Response(PREVIEWS[document.type](document), media_type="application/xml")
 
 
 app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True))
