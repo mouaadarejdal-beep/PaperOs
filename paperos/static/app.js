@@ -5,7 +5,8 @@ const state = { file: null, doc: null, turn: 0 };
 
 function view(name) {
   document.body.dataset.view = name;
-  $("#again").hidden = name === "start";
+  $("#again").hidden = name === "start" || name === "landing";
+  if (name !== "work") scrollTo({ top: 0 });
 }
 
 function showError(message) {
@@ -32,17 +33,17 @@ async function read(file, kind) {
   state.file = file;
   URL.revokeObjectURL($("#busy-photo").src);
   $("#busy-photo").src = URL.createObjectURL(file);
-  $("#busy-text").textContent = "Reading your page. This takes a few seconds.";
+  $("#busy-text").textContent = "Reading your page\u2026 a few seconds, up to half a minute for a mixed page.";
   view("busy");
   const form = new FormData();
   form.append("file", file);
   if (kind) form.append("kind", kind);
   try {
-    const { image, document: doc, formats } = await (await ask("/api/read", { method: "POST", body: form })).json();
+    const { image, document: doc, formats, part_formats: partFormats } = await (await ask("/api/read", { method: "POST", body: form })).json();
     if (turn !== state.turn) return;
     state.doc = doc;
     $("#photo").src = image;
-    showDocument(formats);
+    showDocument(formats, partFormats);
     view("work");
   } catch (error) {
     if (turn !== state.turn) return;
@@ -52,7 +53,18 @@ async function read(file, kind) {
   }
 }
 
-function showDocument(formats) {
+function downloads(formats, getDocument, suffix = () => "") {
+  return formats.map(({ id, label }) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.format = id;
+    button.textContent = label;
+    button.onclick = () => save(getDocument(), id, button, suffix());
+    return button;
+  });
+}
+
+function showDocument(formats, partFormats) {
   const { doc } = state;
   $("#kind").value = doc.type;
   $("#warnings").replaceChildren(...doc.warnings.map((text) => {
@@ -61,24 +73,18 @@ function showDocument(formats) {
     return li;
   }));
   $("#review").replaceChildren();
-  editors[doc.type](doc, $("#review"), showDoubts);
+  editors[doc.type](doc, $("#review"), showDoubts,
+    (part, number) => downloads(partFormats[part.type], () => part, () => `-part${number()}`));
   showDoubts();
-  $("#exports").replaceChildren("Download as", ...formats.map(({ id, label }) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.dataset.format = id;
-    button.textContent = label;
-    button.onclick = () => save(id, button);
-    return button;
-  }));
+  $("#exports").replaceChildren(doc.type === "mixed" ? "Download the whole page as" : "Download as", ...downloads(formats, () => doc));
 }
 
 function showDoubts() {
-  const count = $("#review").querySelectorAll(".unsure").length;
+  const count = $("#review").querySelectorAll(".unsure, .unsure-yes").length;
   $("#doubts").textContent = count ? `${count} to check` : "";
 }
 
-async function save(format, button) {
+async function save(doc, format, button, suffix) {
   document.activeElement?.blur(); // commits the edit in progress
   showError();
   button.disabled = true;
@@ -86,11 +92,12 @@ async function save(format, button) {
     const answer = await ask(`/api/export/${format}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(state.doc),
+      body: JSON.stringify(doc),
     });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(await answer.blob());
-    link.download = `${state.file.name.replace(/\.[^.]*$/, "")}.${format}`;
+    const extension = answer.headers.get("Content-Disposition").match(/\.(\w+)"/)[1]; // LaTeX with photos is a zip
+    link.download = `${state.file.name.replace(/\.[^.]*$/, "")}${suffix}.${extension}`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
   } catch (error) {
@@ -100,11 +107,11 @@ async function save(format, button) {
   }
 }
 
-function reset() {
+function reset(to = "start") {
   state.turn++;
   state.doc = null;
   showError();
-  view("start");
+  view(to);
 }
 
 const input = $("input[type=file]");
@@ -126,7 +133,29 @@ addEventListener("paste", (e) => {
   if (file) read(file);
 });
 $("#kind").onchange = (e) => read(state.file, e.target.value);
-$("#again").onclick = $("#home").onclick = reset;
+$("#again").onclick = () => reset("start");
+$("#home").onclick = () => reset("landing");
+for (const button of document.querySelectorAll(".go")) button.onclick = () => view("start");
+if (location.hash === "#upload") view("start");
+
+// Landing page: the chips take turns, and sections fade in once they scroll into view.
+const SAYS = { text: "Notes become Word", table: "Tables become Excel", chart: "Charts become Excel and Python",
+  diagram: "Diagrams become draw.io", math: "Equations become LaTeX" };
+const chips = [...document.querySelectorAll(".chips button")];
+let chip = 3, paused = false;
+function pick(i) {
+  chip = i;
+  chips.forEach((c, k) => c.setAttribute("aria-selected", String(k === i)));
+  $("#demo-caption").textContent = SAYS[chips[i].dataset.kind];
+  $(".demo").dataset.kind = chips[i].dataset.kind;
+}
+chips.forEach((c, i) => { c.onclick = () => { paused = true; pick(i); }; });
+pick(chip);
+setInterval(() => { if (!paused && document.body.dataset.view === "landing") pick((chip + 1) % chips.length); }, 2600);
+const seen = new IntersectionObserver((entries) => entries.forEach((e) => {
+  if (e.isIntersecting) { e.target.classList.add("in"); seen.unobserve(e.target); }
+}), { threshold: 0.15 });
+for (const el of document.querySelectorAll(".showcase, .formats, .cta")) { el.classList.add("reveal"); seen.observe(el); }
 $("#photo-link").onclick = (e) => { // data: links cannot be opened directly
   e.preventDefault();
   fetch($("#photo").src).then((r) => r.blob()).then((b) => open(URL.createObjectURL(b)));

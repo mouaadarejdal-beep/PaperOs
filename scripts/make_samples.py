@@ -77,7 +77,27 @@ def texts() -> None:
         on_paper(figure, SAMPLES / "text" / f"{name}.jpg", seed)
 
 
+def mixed() -> None:
+    figure = plt.figure(figsize=(8, 9))
+    for y, size, line in ((0.93, 32, "Kinetic energy"), (0.84, 22, "A moving body has the energy"),
+                          (0.56, 22, "We measured these speeds:")):
+        figure.text(0.08, y, line, fontsize=size, va="center")
+    figure.text(0.5, 0.70, r"$E = \frac{1}{2} m v^2$", fontsize=38, ha="center", va="center")
+    ax = figure.add_axes((0.08, 0.08, 0.84, 0.40))
+    ax.set(xlim=(0, 3), ylim=(4, 0))
+    ax.axis("off")
+    for x in range(4):
+        ax.plot([x, x], [0, 4], color="#20307a", linewidth=2, clip_on=False)
+    for y in range(5):
+        ax.plot([0, 3], [y, y], color="#20307a", linewidth=2, clip_on=False)
+    for r, row in enumerate([("Run", "Mass", "Speed"), ("1", "20", "3.5"), ("2", "40", "2.8"), ("3", "60", "1.9")]):
+        for c, value in enumerate(row):
+            ax.text(c + 0.5, r + 0.5, value, fontsize=22, ha="center", va="center")
+    on_paper(figure, SAMPLES / "mixed" / "generated-page.jpg", 31)
+
+
 if __name__ == "__main__":
     equations()
     charts()
     texts()
+    mixed()

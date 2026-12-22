@@ -1,4 +1,5 @@
 """Diagram -> draw.io, SVG, PDF. SVG and PDF share one drawing routine with two canvases."""
+import io
 import math
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -6,7 +7,8 @@ from xml.sax.saxutils import escape
 
 from paperos.model import Diagram, Edge, Node
 
-INK, FONT_SIZE, LINE_HEIGHT, PAD = "#1b2040", 17, 21, 24
+INK, WHITE, FONT_SIZE, LINE_HEIGHT, PAD = "#1b2040", "#ffffff", 17, 21, 24
+SEE_THROUGH = 0.35  # coloured circles without text overlap, as in a Venn diagram
 
 # ---------------------------------------------------------------- draw.io
 
@@ -29,21 +31,28 @@ def to_drawio(d: Diagram, path: Path) -> None:
     ET.SubElement(root, "mxCell", id="0")
     ET.SubElement(root, "mxCell", id="1", parent="0")
     for i, n in enumerate(d.nodes):
-        style = _STYLES[n.shape] + "whiteSpace=wrap;fontSize=16;" + ("fillColor=none;" if _hollow(n) else "")
+        style = _STYLES[n.shape] + "whiteSpace=wrap;fontSize=16;"
+        if n.fill:
+            style += f"fillColor={n.fill};" + (f"opacity={SEE_THROUGH * 100:.0f};" if _hollow(n) else "")
+        elif _hollow(n):
+            style += "fillColor=none;"
+        if n.stroke:
+            style += f"strokeColor={n.stroke};fontColor={n.stroke};"
         cell = ET.SubElement(root, "mxCell", id=f"n{i}", value=n.text, style=style, vertex="1", parent="1")
         ET.SubElement(cell, "mxGeometry", {"x": f"{n.x:.0f}", "y": f"{n.y:.0f}", "width": f"{n.w:.0f}",
                                            "height": f"{n.h:.0f}", "as": "geometry"})
     ids = {n.id: f"n{i}" for i, n in enumerate(d.nodes)}
-    for i, e in enumerate(_connected(d)):
+    for i, e in enumerate(connected(d)):
         style = (f"endArrow={'none' if e.arrow == 'none' else 'classic'};"
-                 f"startArrow={'classic' if e.arrow == 'both' else 'none'};")
+                 f"startArrow={'classic' if e.arrow == 'both' else 'none'};"
+                 + (f"strokeColor={e.color};fontColor={e.color};" if e.color else "") + ("dashed=1;" if e.dashed else ""))
         cell = ET.SubElement(root, "mxCell", id=f"e{i}", value=e.label, style=style, edge="1", parent="1",
                              source=ids[e.source], target=ids[e.target])
         ET.SubElement(cell, "mxGeometry", {"relative": "1", "as": "geometry"})
     path.write_text(ET.tostring(file, encoding="unicode"), "utf-8")
 
 
-def _connected(d: Diagram) -> list[Edge]:
+def connected(d: Diagram) -> list[Edge]:
     ids = {n.id for n in d.nodes}
     return [e for e in d.edges if e.source in ids and e.target in ids]
 
@@ -55,9 +64,9 @@ def _hollow(n: Node) -> bool:
 
 
 def svg_text(d: Diagram) -> str:
-    x0, y0, x1, y1 = _bounds(d)
+    x0, y0, x1, y1 = bounds(d)
     canvas = _Svg()
-    _draw(d, canvas)
+    draw(d, canvas)
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x0:.0f} {y0:.0f} {x1 - x0:.0f} {y1 - y0:.0f}" '
             f'width="{x1 - x0:.0f}" height="{y1 - y0:.0f}" font-family="Segoe UI, Arial, sans-serif" '
             f'font-size="{FONT_SIZE}">{"".join(canvas.parts)}</svg>')
@@ -72,15 +81,34 @@ def to_pdf(d: Diagram, path: Path) -> None:
 
     from paperos.exporters.fonts import pdf_font
 
-    x0, y0, x1, y1 = _bounds(d)
+    x0, y0, x1, y1 = bounds(d)
     pdf = Canvas(str(path), pagesize=(x1 - x0, y1 - y0))
     pdf.setTitle("Diagram")
     pdf.translate(-x0, y1)
-    _draw(d, _Pdf(pdf, pdf_font()))
+    draw(d, _Pdf(pdf, pdf_font()))
     pdf.save()
 
 
+def png(d: Diagram) -> tuple[bytes, float, float]:
+    """The picture for Word, with its size in diagram units."""
+    from PIL import Image, ImageDraw
+
+    x0, y0, x1, y1 = bounds(d)
+    zoom = min(2.5, 4000 / max(x1 - x0, y1 - y0))
+    image = Image.new("RGB", (round((x1 - x0) * zoom), round((y1 - y0) * zoom)), "white")
+    draw(d, _Png(ImageDraw.Draw(image, "RGBA"), x0, y0, zoom))
+    out = io.BytesIO()
+    image.save(out, "PNG")
+    return out.getvalue(), x1 - x0, y1 - y0
+
+
+def _svg_fill(fill, alpha):
+    return f'fill="{fill or "none"}"' + (f' fill-opacity="{alpha}"' if fill and alpha < 1 else "")
+
+
 class _Svg:
+    """A canvas. Every canvas has the same calls; colours are "#rrggbb" or None."""
+
     def __init__(self):
         self.parts = []
 
@@ -88,27 +116,26 @@ class _Svg:
         p = " ".join(f"{x:.1f},{y:.1f}" for x, y in points)
         self.parts.append(f'<polygon points="{p}" fill="{fill or "none"}" stroke="{stroke or "none"}" stroke-width="1.5"/>')
 
-    def rounded(self, x, y, w, h, r):
+    def rounded(self, x, y, w, h, r, fill=WHITE, stroke=INK):
         self.parts.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="{r}" '
-                          f'fill="#ffffff" stroke="{INK}" stroke-width="1.5"/>')
+                          f'fill="{fill}" stroke="{stroke}" stroke-width="1.5"/>')
 
-    def ellipse(self, cx, cy, rx, ry, fill):
+    def ellipse(self, cx, cy, rx, ry, fill, stroke=INK, alpha=1.0):
         self.parts.append(f'<ellipse cx="{cx:.1f}" cy="{cy:.1f}" rx="{rx:.1f}" ry="{ry:.1f}" '
-                          f'fill="{fill or "none"}" stroke="{INK}" stroke-width="1.5"/>')
+                          f'{_svg_fill(fill, alpha)} stroke="{stroke}" stroke-width="1.5"/>')
 
-    def line(self, x1, y1, x2, y2):
-        self.parts.append(f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" stroke="{INK}" stroke-width="1.5"/>')
+    def line(self, x1, y1, x2, y2, stroke=INK):
+        self.parts.append(f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" stroke="{stroke}" stroke-width="1.5"/>')
 
-    def text(self, x, y, line):
-        self.parts.append(f'<text x="{x:.1f}" y="{y:.1f}" text-anchor="middle" fill="{INK}">{escape(line)}</text>')
+    def text(self, x, y, line, color=INK):
+        self.parts.append(f'<text x="{x:.1f}" y="{y:.1f}" text-anchor="middle" fill="{color}">{escape(line)}</text>')
 
 
 class _Pdf:
-    """Same calls as _Svg. PDF's y axis points up, so y is negated."""
+    """PDF's y axis points up, so y is negated."""
 
     def __init__(self, pdf, font):
         self.pdf, self.font = pdf, font
-        pdf.setStrokeColor(INK)
         pdf.setLineWidth(1.5)
 
     def polygon(self, points, fill, stroke=INK):
@@ -117,27 +144,71 @@ class _Pdf:
         for x, y in points[1:]:
             p.lineTo(x, -y)
         p.close()
-        self.pdf.setFillColor(fill or "#ffffff")
+        self.pdf.setFillColor(fill or WHITE)
+        self.pdf.setStrokeColor(stroke or INK)
         self.pdf.drawPath(p, fill=int(bool(fill)), stroke=int(bool(stroke)))
 
-    def rounded(self, x, y, w, h, r):
-        self.pdf.setFillColor("#ffffff")
+    def rounded(self, x, y, w, h, r, fill=WHITE, stroke=INK):
+        self.pdf.setFillColor(fill)
+        self.pdf.setStrokeColor(stroke)
         self.pdf.roundRect(x, -y - h, w, h, r, fill=1)
 
-    def ellipse(self, cx, cy, rx, ry, fill):
-        self.pdf.setFillColor(fill or "#ffffff")
+    def ellipse(self, cx, cy, rx, ry, fill, stroke=INK, alpha=1.0):
+        self.pdf.saveState()
+        self.pdf.setFillColor(fill or WHITE)
+        self.pdf.setFillAlpha(alpha)
+        self.pdf.setStrokeColor(stroke)
         self.pdf.ellipse(cx - rx, -cy - ry, cx + rx, -cy + ry, fill=int(bool(fill)))
+        self.pdf.restoreState()
 
-    def line(self, x1, y1, x2, y2):
+    def line(self, x1, y1, x2, y2, stroke=INK):
+        self.pdf.setStrokeColor(stroke)
         self.pdf.line(x1, -y1, x2, -y2)
 
-    def text(self, x, y, line):
-        self.pdf.setFillColor(INK)
+    def text(self, x, y, line, color=INK):
+        self.pdf.setFillColor(color)
         self.pdf.setFont(self.font, FONT_SIZE)
         self.pdf.drawCentredString(x, -y, line)
 
 
-def _bounds(d: Diagram):
+class _Png:
+    """In pixels. The pen blends colours, so that see-through circles work."""
+
+    def __init__(self, pen, x0, y0, zoom):
+        import matplotlib
+        from PIL import ImageFont
+
+        self.pen, self.x0, self.y0, self.zoom = pen, x0, y0, zoom
+        self.font = ImageFont.truetype(str(Path(matplotlib.get_data_path()) / "fonts/ttf/DejaVuSans.ttf"), FONT_SIZE * zoom * 0.92)
+        self.thick = max(1, round(1.5 * zoom))
+
+    def _at(self, x, y):
+        return (x - self.x0) * self.zoom, (y - self.y0) * self.zoom
+
+    def polygon(self, points, fill, stroke=INK):
+        points = [self._at(*p) for p in points]
+        if fill:
+            self.pen.polygon(points, fill=fill)
+        if stroke:
+            self.pen.line([*points, points[0], points[1]], fill=stroke, width=self.thick, joint="curve")
+
+    def rounded(self, x, y, w, h, r, fill=WHITE, stroke=INK):
+        self.pen.rounded_rectangle((*self._at(x, y), *self._at(x + w, y + h)), r * self.zoom, fill, stroke, self.thick)
+
+    def ellipse(self, cx, cy, rx, ry, fill, stroke=INK, alpha=1.0):
+        box = (*self._at(cx - rx, cy - ry), *self._at(cx + rx, cy + ry))
+        if fill:
+            self.pen.ellipse(box, fill + f"{round(alpha * 255):02x}")
+        self.pen.ellipse(box, None, stroke, self.thick)
+
+    def line(self, x1, y1, x2, y2, stroke=INK):
+        self.pen.line((*self._at(x1, y1), *self._at(x2, y2)), fill=stroke, width=self.thick)
+
+    def text(self, x, y, line, color=INK):
+        self.pen.text(self._at(x, y), line, fill=color, font=self.font, anchor="ms")
+
+
+def bounds(d: Diagram):
     nodes = d.nodes or [Node(id="", text="", x=0, y=0, w=100, h=100)]
     half = [max(n.w, _width(n.text) if n.shape in ("person", "text") else 0) / 2 for n in nodes]
     return (min(n.cx - h for n, h in zip(nodes, half)) - PAD, min(n.y for n in nodes) - PAD,
@@ -163,70 +234,87 @@ def _wrap(text: str, width: float) -> list[str]:
     return [line for line in lines if line]
 
 
-def _label(canvas, cx, cy, lines):
+def _label(canvas, cx, cy, lines, color=INK):
     top = cy - (len(lines) - 1) * LINE_HEIGHT / 2 + FONT_SIZE * 0.35
     for i, line in enumerate(lines):
-        canvas.text(cx, top + i * LINE_HEIGHT, line)
+        canvas.text(cx, top + i * LINE_HEIGHT, line, color)
 
 
-def _draw(d: Diagram, canvas) -> None:
+def _line(canvas, x1, y1, x2, y2, color, dashed):
+    if not dashed:
+        return canvas.line(x1, y1, x2, y2, color)
+    length = math.hypot(x2 - x1, y2 - y1)
+    for start in range(0, max(1, int(length)), 13):  # 8 drawn, 5 left out
+        a, b = start / length if length else 0, min(1, (start + 8) / length) if length else 1
+        canvas.line(x1 + (x2 - x1) * a, y1 + (y2 - y1) * a, x1 + (x2 - x1) * b, y1 + (y2 - y1) * b, color)
+
+
+def draw(d: Diagram, canvas) -> None:
     for n in d.nodes:
         _draw_node(n, canvas)
     by_id = {n.id: n for n in d.nodes}
     labels = []
-    for e in _connected(d):
+    for e in connected(d):
         a, b = by_id[e.source], by_id[e.target]
+        color = e.color or INK
         if a is b:
             x1, y1, x2, y2 = a.x + a.w, a.cy, a.x + a.w + 30, a.y - 14  # loop back to the same shape
-            canvas.line(x1, y1, x2, y1), canvas.line(x2, y1, x2, y2), canvas.line(x2, y2, a.cx, y2)
+            for points in ((x1, y1, x2, y1), (x2, y1, x2, y2), (x2, y2, a.cx, y2)):
+                _line(canvas, *points, color, e.dashed)
             start, end = (a.cx, y2), (a.cx, a.y)
         else:
             start, end = _edge_point(a, b), _edge_point(b, a)
-        canvas.line(*start, *end)
+        _line(canvas, *start, *end, color, e.dashed)
         if e.arrow != "none":
-            _head(canvas, start, end)
+            _head(canvas, start, end, color)
         if e.arrow == "both":
-            _head(canvas, end, start)
+            _head(canvas, end, start, color)
         if e.label:
-            labels.append(((start[0] + end[0]) / 2, (start[1] + end[1]) / 2, e.label))
-    for x, y, text in labels:  # last, so that no line crosses them
+            labels.append(((start[0] + end[0]) / 2, (start[1] + end[1]) / 2, e.label, color))
+    for x, y, text, color in labels:  # last, so that no line crosses them
         w, h = _width(text) / 2 + 4, LINE_HEIGHT / 2
-        canvas.polygon([(x - w, y - h), (x + w, y - h), (x + w, y + h), (x - w, y + h)], "#ffffff", None)
-        _label(canvas, x, y, [text])
+        canvas.polygon([(x - w, y - h), (x + w, y - h), (x + w, y + h), (x - w, y + h)], WHITE, None)
+        _label(canvas, x, y, [text], color)
 
 
 def _draw_node(n: Node, canvas) -> None:
     x, y, w, h, cx, cy = n.x, n.y, n.w, n.h, n.cx, n.cy
+    ink, fill = n.stroke or INK, n.fill or WHITE
     if n.shape == "person":
         r = min(w / 2, h / 6)
         hip = y + h * 0.65
-        canvas.ellipse(cx, y + r, r, r, "#ffffff")
-        canvas.line(cx, y + 2 * r, cx, hip)
-        canvas.line(x, y + h * 0.42, x + w, y + h * 0.42)
-        canvas.line(cx, hip, x, y + h)
-        canvas.line(cx, hip, x + w, y + h)
-        _label(canvas, cx, y + h + LINE_HEIGHT * 0.7, [n.text] if n.text else [])
+        canvas.ellipse(cx, y + r, r, r, fill, ink)
+        canvas.line(cx, y + 2 * r, cx, hip, ink)
+        canvas.line(x, y + h * 0.42, x + w, y + h * 0.42, ink)
+        canvas.line(cx, hip, x, y + h, ink)
+        canvas.line(cx, hip, x + w, y + h, ink)
+        _label(canvas, cx, y + h + LINE_HEIGHT * 0.7, [n.text] if n.text else [], ink)
         return
     room = w - 8
     if n.shape == "rounded":
-        canvas.rounded(x, y, w, h, 10)
+        canvas.rounded(x, y, w, h, 10, fill, ink)
     elif n.shape == "ellipse":
-        canvas.ellipse(cx, cy, w / 2, h / 2, None if _hollow(n) else "#ffffff")
+        if _hollow(n):
+            canvas.ellipse(cx, cy, w / 2, h / 2, n.fill, ink, SEE_THROUGH)
+        else:
+            canvas.ellipse(cx, cy, w / 2, h / 2, fill, ink)
         room = w * 0.8
     elif n.shape == "diamond":
-        canvas.polygon([(cx, y), (x + w, cy), (cx, y + h), (x, cy)], "#ffffff")
+        canvas.polygon([(cx, y), (x + w, cy), (cx, y + h), (x, cy)], fill, ink)
         room = w * 0.65
     elif n.shape == "cylinder":
         lid = min(12, h / 4)
-        canvas.ellipse(cx, y + h - lid, w / 2, lid, "#ffffff")
-        canvas.polygon([(x, y + lid), (x + w, y + lid), (x + w, y + h - lid), (x, y + h - lid)], "#ffffff", None)
-        canvas.line(x, y + lid, x, y + h - lid)
-        canvas.line(x + w, y + lid, x + w, y + h - lid)
-        canvas.ellipse(cx, y + lid, w / 2, lid, "#ffffff")
+        canvas.ellipse(cx, y + h - lid, w / 2, lid, fill, ink)
+        canvas.polygon([(x, y + lid), (x + w, y + lid), (x + w, y + h - lid), (x, y + h - lid)], fill, None)
+        canvas.line(x, y + lid, x, y + h - lid, ink)
+        canvas.line(x + w, y + lid, x + w, y + h - lid, ink)
+        canvas.ellipse(cx, y + lid, w / 2, lid, fill, ink)
         cy += lid / 2
     elif n.shape == "rectangle":
-        canvas.polygon([(x, y), (x + w, y), (x + w, y + h), (x, y + h)], "#ffffff")
-    _label(canvas, cx, cy, _wrap(n.text, room))
+        canvas.polygon([(x, y), (x + w, y), (x + w, y + h), (x, y + h)], fill, ink)
+    elif n.fill:  # text on its own, highlighted
+        canvas.polygon([(x, y), (x + w, y), (x + w, y + h), (x, y + h)], n.fill, None)
+    _label(canvas, cx, cy, _wrap(n.text, room), ink)
 
 
 def _edge_point(n: Node, other: Node) -> tuple[float, float]:
@@ -244,7 +332,7 @@ def _edge_point(n: Node, other: Node) -> tuple[float, float]:
     return n.cx + dx * min(t, 1), n.cy + dy * min(t, 1)
 
 
-def _head(canvas, start, end) -> None:
+def _head(canvas, start, end, color=INK) -> None:
     angle = math.atan2(end[1] - start[1], end[0] - start[0])
     points = [end] + [(end[0] - 11 * math.cos(angle + s), end[1] - 11 * math.sin(angle + s)) for s in (0.4, -0.4)]
-    canvas.polygon(points, INK)
+    canvas.polygon(points, color, color)

@@ -3,38 +3,96 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PaperOS</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M6 3h14l6 6v20H6z' fill='%232b3fd6'/><path d='M11 15h10M11 20h10M11 25h6' stroke='white' stroke-width='2'/></svg>">
+<title>PaperOS: paper, made editable</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M7 3h13l6 6v20H7z' fill='%23f2a65a'/><path d='M11 16c3-3 6 3 10 0M11 22c3-3 6 3 10 0' stroke='%231d1a17' stroke-width='2' fill='none' stroke-linecap='round'/></svg>">
+<link rel="stylesheet" href="vendor/quill/quill.snow.css">
 <link rel="stylesheet" href="style.css">
+<script src="vendor/quill/quill.js"></script>
+<script src="vendor/joint/joint.min.js"></script>
 </head>
-<body data-view="start">
+<body data-view="landing">
 <header>
-  <button id="home" class="brand" type="button">PaperOS</button>
-  <button id="again" type="button" hidden>New photo</button>
+  <nav class="pill">
+    <button id="home" class="brand" type="button" aria-label="PaperOS home"><span class="mark" aria-hidden="true"></span>PaperOS</button>
+    <span class="links">
+      <a href="#how">How it works</a>
+      <a href="#formats">Formats</a>
+    </span>
+    <button id="again" class="ghost" type="button" hidden>New photo</button>
+    <button class="go dark" type="button">Try it free</button>
+  </nav>
 </header>
 
 <p id="error" role="alert" hidden></p>
 
 <main>
+  <section id="landing">
+    <div class="hero">
+      <svg class="scribble" viewBox="0 0 1200 420" preserveAspectRatio="none" aria-hidden="true">
+        <path pathLength="1" d="M-40 330 C 80 120, 160 120, 190 300 S 300 380, 330 190 S 440 40, 470 260 S 560 400, 610 210 S 720 60, 760 270 S 860 390, 900 200 S 1010 70, 1050 280 S 1160 380, 1240 160"/>
+        <path pathLength="1" d="M-60 400 C 60 240, 150 260, 200 380 S 340 300, 380 360 S 520 220, 600 380 S 760 260, 820 390 S 980 250, 1060 400"/>
+      </svg>
+      <h1>Paper in.<br><em>Editable</em> out.</h1>
+      <p class="lede">Snap a photo of your notes, tables, charts or drawings.<br>Get a file you can actually change.</p>
+      <div class="chips" role="tablist" aria-label="What PaperOS reads">
+        <button type="button" role="tab" data-kind="text"><i>Aa</i>Text</button>
+        <button type="button" role="tab" data-kind="table"><i>▦</i>Tables</button>
+        <button type="button" role="tab" data-kind="chart"><i>▮</i>Charts</button>
+        <button type="button" role="tab" data-kind="diagram"><i>◇</i>Diagrams</button>
+        <button type="button" role="tab" data-kind="math"><i>∑</i>Equations</button>
+      </div>
+    </div>
+
+    <div class="showcase" id="how">
+      <div class="copy">
+        <h2>From a page to a file in three steps</h2>
+        <ol>
+          <li><b>Drop a photo.</b> A phone picture is fine: PaperOS turns it upright and evens out the light.</li>
+          <li><b>Check what it read.</b> Two AI readers compare notes. Anything they disagree on is highlighted.</li>
+          <li><b>Fix and download.</b> Change words, colours and shapes, then save to Word, Excel, PDF, LaTeX or draw.io.</li>
+        </ol>
+      </div>
+      <div class="demo" aria-hidden="true">
+        <div class="paper"><span></span><span></span><span class="short"></span><b class="box a"></b><b class="box b"></b><i class="arrow"></i></div>
+        <div class="doc"><span class="h"></span><span></span><span class="short"></span><b class="box a"></b><b class="box b"></b><i class="arrow"></i></div>
+        <p class="caption" id="demo-caption">Diagrams become draw.io</p>
+      </div>
+    </div>
+
+    <ul class="formats" id="formats">
+      <li><b>Diagrams</b>draw.io · SVG · PDF</li>
+      <li><b>Equations</b>LaTeX · Word · PowerPoint</li>
+      <li><b>Charts</b>Excel · CSV · Python</li>
+      <li><b>Tables</b>Excel · CSV</li>
+      <li><b>Text</b>Word · TXT</li>
+      <li><b>Mixed pages</b>Word · PDF · LaTeX · Markdown</li>
+    </ul>
+
+    <div class="cta">
+      <h2><em>Let's get started</em></h2>
+      <p>No account. Your photo is read, never stored.</p>
+      <button class="go dark big" type="button">Upload a photo</button>
+    </div>
+  </section>
+
   <section id="start">
     <label id="drop">
       <input type="file" accept="image/*">
-      <span class="sheet">
-        <strong>Drop a photo of your page here</strong>
-        <span>or click to choose one. You can also paste it with Ctrl+V.</span>
+      <span class="sheets" aria-hidden="true">
+        <svg viewBox="0 0 120 100"><g fill="#fff" stroke="#1d1a17" stroke-width="2" stroke-linejoin="round">
+          <path class="back" d="M18 14 66 8l8 70-48 6z"/><path class="front" d="M50 18l50 4-6 70-50-4z"/></g>
+          <g fill="none" stroke-width="3" stroke-linecap="round"><path class="ink-a" stroke="#f2a65a" d="M28 34l26-3M30 46l22-3M31 58l14-2"/>
+          <path class="ink-b" stroke="#3f8cff" d="M60 36h28M58 48l12 12 18-18M58 68h24"/></g></svg>
       </span>
+      <strong>Drop a photo of your page here</strong>
+      <span class="hint">or <u>choose a file</u>. You can also paste it with Ctrl+V.</span>
+      <span class="button dark">Upload</span>
     </label>
-    <ul class="kinds">
-      <li><b>Diagrams</b> draw.io, SVG, PDF</li>
-      <li><b>Equations</b> LaTeX, Word, PowerPoint</li>
-      <li><b>Charts</b> Excel, CSV, Python</li>
-      <li><b>Tables</b> Excel, CSV</li>
-      <li><b>Text</b> Word, TXT</li>
-    </ul>
+    <p class="small">Diagrams, equations, charts, tables, text, or all of them on one page.</p>
   </section>
 
   <section id="busy" aria-live="polite">
-    <img id="busy-photo" alt="">
+    <div class="scan"><img id="busy-photo" alt=""><span class="beam"></span></div>
     <p id="busy-text"></p>
   </section>
 
@@ -49,6 +107,7 @@
             <option value="chart">chart</option>
             <option value="table">table</option>
             <option value="text">text</option>
+            <option value="mixed">mixed page</option>
           </select>
         </label>
         <span id="doubts"></span>

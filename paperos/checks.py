@@ -5,12 +5,14 @@ A model's own confidence is not enough: it reports 1.0 on digits it got wrong.
 import math
 import re
 from concurrent.futures import ThreadPoolExecutor
+from typing import Optional
 
 from PIL import Image
 
 from paperos.latex import canonical
 from paperos.model import Chart, Diagram, Document, Look, Math, Node, Table, Text
 from paperos.reader import Reader, ReaderError
+from paperos.regions import combine, keep_photos
 from paperos.values import parse_value
 
 DOUBTFUL = 0.5
@@ -27,17 +29,28 @@ class CheckedReader:
         except ReaderError:
             return self.second.look(image)
 
-    def read(self, image: Image.Image, kind: str) -> Document:
+    def _find(self, image: Image.Image) -> list[Document]:
+        for reader in (self.first, self.second):
+            try:
+                return reader.find(image) if hasattr(reader, "find") else []
+            except ReaderError:
+                pass
+        return []  # the two reads also say where things are, only less precisely
+
+    def read(self, image: Image.Image, kind: str, detail: Optional[Image.Image] = None) -> Document:
+        """`detail` is a sharper copy of the image, to zoom in on the regions of a mixed page."""
+        found = self._find(image) if kind == "mixed" else []
         with ThreadPoolExecutor(2) as pool:
-            jobs = [(r, pool.submit(r.read, image, kind)) for r in (self.first, self.second)]
+            jobs = [(r, pool.submit(r.read, image, kind, *([found] if found else []))) for r in (self.first, self.second)]
         answers, problem = [], None
         for reader, job in jobs:
             try:
-                answers.append((getattr(reader, "rank", 0), job.result()))
+                answers.append((getattr(reader, "rank", 0), job.result(), reader))
             except ReaderError as e:
                 problem = problem or e
         # When the reads differ, the one from the better model is kept (and the difference highlighted).
-        docs = [doc for _, doc in sorted(answers, key=lambda a: a[0])]
+        answers.sort(key=lambda a: a[0])
+        docs = [doc for _, doc, _ in answers]
         if not docs:
             raise problem
         best = docs[0]
@@ -49,24 +62,68 @@ class CheckedReader:
                 for doc in docs:
                     doc.warnings.append("One of the two models was busy, so the same one read the photo twice. "
                                         "Check this result more carefully.")
-        if len(docs) == 1:
-            pass
-        elif best.table and docs[1].table:
-            best = _compare_tables(*docs)
-        elif best.diagram and docs[1].diagram:
-            _compare_diagrams(best, docs[1].diagram)
-        elif best.math and docs[1].math:
-            _compare_math(best, docs[1].math)
-        elif best.chart and docs[1].chart:
-            _compare_charts(best, docs[1].chart)
-        elif best.text and docs[1].text:
-            _compare_texts(best, docs[1].text)
-        if best.table:
-            wrong = check_totals(best.table)
+        in_regions = best.type == "mixed" and any(p.box for p in best.parts)
+        if in_regions:
+            reader = answers[0][2]
+            combine(best, docs[1] if len(docs) > 1 else None, detail or image, getattr(reader, "zoom", reader.read), found)
+        elif len(docs) > 1:
+            best = _compare(*docs)
+        for part in best.parts or [best]:
+            wrong = check_totals(part.table) if part.table else None
             if wrong:
-                _flag(best.table, wrong)
-                best.warnings.append("Some numbers do not add up to their total. Check the highlighted cells.")
+                _flag(part.table, wrong)
+                part.warnings.append("Some numbers do not add up to their total. Check the highlighted cells.")
+        for part in best.parts:  # the page shows its warnings in one place
+            best.warnings += [w for w in part.warnings if w not in best.warnings]
+            part.warnings = []
+        if in_regions:
+            keep_photos(best, detail or image)
         return best
+
+
+def _compare(best: Document, other: Document) -> Document:
+    if best.type == other.type == "mixed":
+        _compare_pages(best, other)
+    elif best.table and other.table:
+        best = _compare_tables(best, other)
+    elif best.diagram and other.diagram:
+        _compare_diagrams(best, other.diagram)
+    elif best.math and other.math:
+        _compare_math(best, other.math)
+    elif best.chart and other.chart:
+        _compare_charts(best, other.chart)
+    elif best.text and other.text:
+        _compare_texts(best, other.text)
+    return best
+
+
+_PLURAL = {"table": "tables", "diagram": "diagrams", "chart": "charts", "math": "equations", "text": "paragraphs"}
+
+
+def _compare_pages(page: Document, other: Document) -> None:
+    """The reads may split the same page differently, so writing is compared as a whole and the rest in order."""
+    def of(doc, kind):
+        return [p for p in doc.parts if p.type == kind]
+
+    def differ(kind):
+        page.warnings.append(f"The two reads found a different number of {_PLURAL[kind]}. Check that none is missing.")
+
+    equations = [e for p in of(other, "math") for e in p.math.equations]
+    for p in of(page, "math"):
+        _mark_equations(p.math, equations)
+    if sum(len(p.math.equations) for p in of(page, "math")) != len(equations):
+        differ("math")
+    blocks = [b for p in of(other, "text") for b in p.text.blocks]
+    for p in of(page, "text"):
+        _compare_texts(p, Text(blocks=blocks))
+    if bool(of(page, "text")) != bool(blocks):
+        differ("text")
+    for kind in ("table", "diagram", "chart"):
+        mine, theirs = of(page, kind), of(other, kind)
+        for a, b in zip(mine, theirs):
+            page.parts[next(i for i, p in enumerate(page.parts) if p is a)] = _compare(a, b)
+        if len(mine) != len(theirs):
+            differ(kind)
 
 
 def _compare_tables(a: Document, b: Document) -> Document:
@@ -84,7 +141,9 @@ def _compare_tables(a: Document, b: Document) -> Document:
 
 def _compare_charts(doc: Document, other: Chart) -> None:
     mine = doc.chart
-    if [_same(c) for c in mine.categories] != [_same(c) for c in other.categories] or len(mine.series) != len(other.series):
+    blank = len(mine.categories) == len(other.categories) and not (any(mine.categories) and any(other.categories))
+    # Bars without names on paper: one read leaves them blank, the other numbers them.
+    if (not blank and [_same(c) for c in mine.categories] != [_same(c) for c in other.categories]) or len(mine.series) != len(other.series):
         for s in mine.series:
             for p in s.points:
                 p.confidence = DOUBTFUL
@@ -104,13 +163,16 @@ def _compare_texts(doc: Document, other: Text) -> None:
             b.confidence = DOUBTFUL
 
 
-def _compare_math(doc: Document, other: Math) -> None:
-    mine = doc.math.equations
-    seen = [canonical(e.latex) for e in other.equations]
-    for e in mine:
+def _mark_equations(mine: Math, others: list) -> None:
+    seen = [canonical(e.latex) for e in others]
+    for e in mine.equations:
         if canonical(e.latex) not in seen:
             e.confidence = DOUBTFUL
-    if len(mine) != len(seen):
+
+
+def _compare_math(doc: Document, other: Math) -> None:
+    _mark_equations(doc.math, other.equations)
+    if len(doc.math.equations) != len(other.equations):
         doc.warnings.append("The two reads found a different number of equations. Check that none is missing.")
 
 

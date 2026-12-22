@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SAMPLES = ROOT / "samples"
 load_dotenv(ROOT / ".env")
 os.environ.setdefault("GEMINI_WAIT", "40")  # the test suite sends far more images per minute than a person
+os.environ["PAPEROS_CACHE"] = "0"  # repeated live reads must really be repeated
 
 
 def expected(kind: str) -> dict:
@@ -35,7 +36,7 @@ class FakeReader:
         from paperos.model import Look
         return Look(type=self.document.type, turns=self.turns)
 
-    def read(self, image, kind):
+    def read(self, image, kind, detail=None):
         self.seen.append((image.size, kind))
         return self.document.model_copy(deep=True)
 

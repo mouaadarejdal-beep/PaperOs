@@ -6,7 +6,7 @@ from pathlib import Path
 from paperos.model import UNSURE_BELOW, Chart
 
 
-def _names(c: Chart) -> list[str]:
+def names(c: Chart) -> list[str]:
     return [s.name or (c.y_label if len(c.series) == 1 else "") or f"Series {i}" for i, s in enumerate(c.series, 1)]
 
 
@@ -14,17 +14,17 @@ def _tidy(value):
     return int(value) if value is not None and value == int(value) else value
 
 
-def _rows(c: Chart) -> list[list]:
+def rows(c: Chart) -> list[list]:
     """Header, then one row per category. Short series are filled with blanks."""
-    rows = [[c.x_label or "Category", *_names(c)]]
+    out = [[c.x_label or "Category", *names(c)]]
     for i, category in enumerate(c.categories):
-        rows.append([category, *(_tidy(s.points[i].value) if i < len(s.points) else None for s in c.series)])
-    return rows
+        out.append([category, *(_tidy(s.points[i].value) if i < len(s.points) else None for s in c.series)])
+    return out
 
 
 def to_csv(c: Chart, path: Path) -> None:
     with open(path, "w", newline="", encoding="utf-8-sig") as f:
-        csv.writer(f).writerows(_rows(c))
+        csv.writer(f).writerows(rows(c))
 
 
 def to_xlsx(c: Chart, path: Path) -> None:
@@ -35,7 +35,7 @@ def to_xlsx(c: Chart, path: Path) -> None:
     wb = Workbook()
     ws = wb.active
     ws.title = "Chart"
-    for r, row in enumerate(_rows(c), 1):
+    for r, row in enumerate(rows(c), 1):
         for k, value in enumerate(row, 1):
             cell = ws.cell(r, k, value)
             if isinstance(value, str):
@@ -98,10 +98,10 @@ def to_py(c: Chart, path: Path) -> None:
         return repr(text.replace("$", r"\$"))
 
     series = {}
-    for k, name in enumerate(_names(c), 1):
+    for k, name in enumerate(names(c), 1):
         while name in series:
             name += "'"
-        series[name] = [row[k] for row in _rows(c)[1:]]
+        series[name] = [row[k] for row in rows(c)[1:]]
     lines = []
     for name, values in series.items():
         numbers = ", ".join("float('nan')" if v is None else repr(v) for v in values)
@@ -111,20 +111,20 @@ def to_py(c: Chart, path: Path) -> None:
                                    series="\n".join(lines), draw=_DRAW[c.kind]), "utf-8")
 
 
-def to_svg_text(c: Chart) -> str:
+def picture(c: Chart, fmt: str) -> bytes:
     from matplotlib.figure import Figure  # no pyplot: it is not safe in a web server
 
     figure = Figure(figsize=(7, 4))
     ax = figure.subplots()
-    rows = _rows(c)[1:]
+    data = rows(c)[1:]
     width = 0.8 / max(1, len(c.series))
-    for i, name in enumerate(_names(c)):
-        values = [float("nan") if row[i + 1] is None else row[i + 1] for row in rows]
+    for i, name in enumerate(names(c)):
+        values = [float("nan") if row[i + 1] is None else row[i + 1] for row in data]
         if c.kind == "line":
-            ax.plot(range(len(rows)), values, marker="o", label=name)
+            ax.plot(range(len(data)), values, marker="o", label=name)
         else:
-            ax.bar([p - 0.4 + width * (i + 0.5) for p in range(len(rows))], values, width, label=name)
-    ax.set_xticks(range(len(rows)), c.categories, parse_math=False)
+            ax.bar([p - 0.4 + width * (i + 0.5) for p in range(len(data))], values, width, label=name)
+    ax.set_xticks(range(len(data)), c.categories, parse_math=False)
     ax.set_title(c.title, parse_math=False)
     ax.set_xlabel(c.x_label, parse_math=False)
     ax.set_ylabel(c.y_label, parse_math=False)
@@ -132,7 +132,11 @@ def to_svg_text(c: Chart) -> str:
         for text in ax.legend().get_texts():
             text.set_parse_math(False)
     figure.tight_layout()
-    out = io.StringIO()
-    figure.savefig(out, format="svg")
-    svg = out.getvalue()
+    out = io.BytesIO()
+    figure.savefig(out, format=fmt, dpi=200)
+    return out.getvalue()
+
+
+def to_svg_text(c: Chart) -> str:
+    svg = picture(c, "svg").decode("utf-8")
     return svg[svg.index("<svg"):]

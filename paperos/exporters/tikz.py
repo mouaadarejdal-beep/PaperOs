@@ -1,0 +1,201 @@
+"""The LaTeX side of a mixed page: text, tables, drawings (TikZ) and charts (pgfplots), all in one file."""
+from itertools import groupby
+
+from paperos.exporters import chart as charts
+from paperos.exporters import diagram as diagrams
+from paperos.model import Block, Chart, Diagram, Table, Text
+
+_ESCAPES = {"\\": r"\textbackslash{}", "{": r"\{", "}": r"\}", "$": r"\$", "&": r"\&", "#": r"\#", "%": r"\%", "_": r"\_",
+            "^": r"\textasciicircum{}", "~": r"\textasciitilde{}", "<": r"\textless{}", ">": r"\textgreater{}", "|": r"\textbar{}",
+            '"': r"\textquotedbl{}", "[": "{[}", "]": "{]}"}
+_SYMBOLS = dict(zip("αβγδεζηθικλμνξπρσςτυφχψωΓΔΘΛΞΠΣΦΨΩ", (
+    "alpha beta gamma delta varepsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma varsigma tau upsilon varphi chi psi "
+    "omega Gamma Delta Theta Lambda Xi Pi Sigma Phi Psi Omega").split()))
+_SYMBOLS |= {"→": "rightarrow", "←": "leftarrow", "↔": "leftrightarrow", "⇒": "Rightarrow", "⇔": "Leftrightarrow", "↑": "uparrow",
+             "↓": "downarrow", "≤": "leq", "≥": "geq", "≠": "neq", "≈": "approx", "≡": "equiv", "∞": "infty", "∈": "in", "∉": "notin",
+             "∀": "forall", "∃": "exists", "∂": "partial", "∇": "nabla", "∫": "int", "∬": "iint", "∑": "sum", "∏": "prod",
+             "√": "surd", "∝": "propto", "∪": "cup", "∩": "cap", "⊂": "subset", "∅": "emptyset", "−": "textminus", "⋅": "cdot",
+             "✓": "checkmark", "★": "star", "∴": "therefore"}
+_LATIN = {chr(c) for c in range(0xA1, 0x180)} - {"\u00ad"} | set("–—‘’“”„…•€")
+
+_PREAMBLE = r"""\documentclass[11pt]{article}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{textcomp}
+  \usepackage{lmodern}
+\else
+  \usepackage{fontspec}
+\fi
+\usepackage{amsmath,amssymb}
+\usepackage{multirow}
+\usepackage{graphicx}
+\usepackage{tikz,pgfplots}
+\pgfplotsset{compat=1.16}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\begin{document}
+
+"""
+
+
+def document(body: str) -> str:
+    special = any(ord(c) > 127 and c not in _LATIN for c in body)
+    note = "% This page has characters that pdfLaTeX cannot print. Compile it with XeLaTeX or LuaLaTeX.\n" if special else ""
+    return f"{note}{_PREAMBLE}{body}\n\n\\end{{document}}\n"
+
+
+def _tex(s: str, keep_edges: bool = False) -> str:
+    def one(c):
+        if c in _SYMBOLS:
+            return f"\\{_SYMBOLS[c]}{{}}" if _SYMBOLS[c].startswith("text") else f"$\\{_SYMBOLS[c]}$"
+        return _ESCAPES.get(c, c)
+    s = " ".join(s.split()) if not keep_edges else (" " if s[:1].isspace() else "") + " ".join(s.split()) + (
+        " " if s[-1:].isspace() and s.strip() else "")
+    return "".join(map(one, s))
+
+
+_FAMILY = {"serif": "\\rmfamily", "sans": "\\sffamily", "mono": "\\ttfamily", "hand": "\\sffamily\\itshape"}
+
+
+def _runs(block: Block) -> str:
+    if not block.runs:
+        return _tex(block.text)
+    out = []
+    for r in block.pieces():
+        body = _tex(r.text, keep_edges=True)
+        if not body.strip():
+            out.append(body)
+            continue
+        lead, core, tail = body[:len(body) - len(body.lstrip())], body.strip(), body[len(body.rstrip()):]
+        for on, command in ((r.bold, "textbf"), (r.italic, "textit"), (r.underline, "underline")):
+            if on:
+                core = f"\\{command}{{{core}}}"
+        if r.color:
+            core = f"\\textcolor[HTML]{{{r.color[1:].upper()}}}{{{core}}}"
+        if r.font or r.size:
+            size = f"\\fontsize{{{r.size}}}{{{r.size * 1.2:.0f}}}\\selectfont " if r.size else ""
+            core = f"{{{_FAMILY[r.font] + ' ' if r.font else ''}{size}{core}}}"
+        out.append(lead + core + tail)
+    return "".join(out).strip()
+
+
+def picture(name: str, share: float, note: str) -> str:
+    caption = f"\\textit{{{_tex(note)}}}\\\\[4pt]\n" if note else ""
+    return f"\\begin{{center}}\n{caption}\\includegraphics[width={share:.2f}\\linewidth]{{{name}}}\n\\end{{center}}"
+
+
+def side_by_side(columns: list[tuple[float, str]]) -> str:
+    boxes = [f"\\begin{{minipage}}[t]{{{share * 0.96:.3f}\\linewidth}}\n{body}\n\\end{{minipage}}" for share, body in columns]
+    return "\\hfill\n".join(boxes)
+
+
+def text(t: Text) -> str:
+    out = []
+    for kind, blocks in groupby(t.blocks, lambda b: b.kind):
+        lines = [_runs(b) for b in blocks]
+        if kind == "heading":
+            out += [f"\\section*{{{x}}}" for x in lines]
+        elif kind == "paragraph":
+            out += lines
+        else:
+            name = "itemize" if kind == "bullet" else "enumerate"
+            out.append("\n".join([f"\\begin{{{name}}}", *(f"  \\item {x}" for x in lines), f"\\end{{{name}}}"]))
+    return "\n\n".join(out)
+
+
+def table(t: Table) -> str:
+    grid = t.grid()
+    height, width = len(grid), len(grid[0])
+    owner = {(r + i, c + j): (r, c, cell) for r, c, cell in t.placed() for i in range(cell.rowspan) for j in range(cell.colspan)}
+    longest = [max(4, *(len(row[c]) for row in grid)) for c in range(width)]
+    columns = ["l"] * width
+    if sum(longest) > 70:  # too wide for the paper: let the cells wrap
+        share = [min(n, 40) for n in longest]
+        columns = [f"p{{{0.97 * n / sum(share) - 12 / 455:.3f}\\linewidth}}" if n / sum(share) > 0.06 else "l" for n in share]
+    lines = [f"\\begin{{tabular}}{{|{'|'.join(columns)}|}}", "\\hline"]
+    for r in range(height):
+        row, c = [], 0
+        while c < width:
+            top, left, cell = owner.get((r, c), (r, c, None))
+            content = _tex(cell.text) if cell and (top, left) == (r, c) else ""
+            if r == 0 and content:
+                content = f"\\textbf{{{content}}}"
+            span = cell.colspan if cell else 1
+            if cell and cell.rowspan > 1 and top == r:
+                content = f"\\multirow{{{cell.rowspan}}}{{*}}{{{content}}}"
+            row.append(f"\\multicolumn{{{span}}}{{{'|' if c == 0 else ''}l|}}{{{content}}}" if span > 1 else content)
+            c += span
+        lines.append("  " + " & ".join(row) + r" \\")
+        # No line through a cell that continues in the next row.
+        open_ = [c for c in range(width) if r + 1 < height and (r, c) in owner and owner[r, c] is owner.get((r + 1, c))]
+        lines.append("".join(f"\\cline{{{c + 1}-{c + 1}}}" for c in range(width) if c not in open_) if open_ else "\\hline")
+    return "\\begin{center}\n" + "\n".join([*lines, "\\end{tabular}"]) + "\n\\end{center}"
+
+
+def _color(color) -> str:
+    """"#rrggbb" as an xcolor expression; the ink has a name."""
+    if color == diagrams.INK:
+        return "ink"
+    r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+    return f"{{rgb,255:red,{r};green,{g};blue,{b}}}"
+
+
+class _Canvas:
+    """Same calls as the SVG canvas of diagrams."""
+
+    def __init__(self, scale: float):
+        self.parts, self.scale = [], scale
+
+    def polygon(self, points, fill, stroke=diagrams.INK):
+        options = ",".join(filter(None, [f"fill={_color(fill)}" if fill else "", f"draw={_color(stroke)}" if stroke else ""]))
+        self.parts.append(f"\\path[{options}] " + " -- ".join(f"({x:.1f},{y:.1f})" for x, y in points) + " -- cycle;")
+
+    def rounded(self, x, y, w, h, r, fill=diagrams.WHITE, stroke=diagrams.INK):
+        self.parts.append(f"\\path[fill={_color(fill)},draw={_color(stroke)},rounded corners={r * self.scale:.1f}pt] "
+                          f"({x:.1f},{y:.1f}) rectangle ({x + w:.1f},{y + h:.1f});")
+
+    def ellipse(self, cx, cy, rx, ry, fill, stroke=diagrams.INK, alpha=1.0):
+        options = [f"fill={_color(fill)}" if fill else "", f"fill opacity={alpha}" if fill and alpha < 1 else "",
+                   f"draw={_color(stroke)}"]
+        self.parts.append(f"\\path[{','.join(filter(None, options))}] ({cx:.1f},{cy:.1f}) ellipse "
+                          f"[x radius={rx:.1f}, y radius={ry:.1f}];")
+
+    def line(self, x1, y1, x2, y2, stroke=diagrams.INK):
+        self.parts.append(f"\\draw[draw={_color(stroke)}] ({x1:.1f},{y1:.1f}) -- ({x2:.1f},{y2:.1f});")
+
+    def text(self, x, y, line, color=diagrams.INK):
+        self.parts.append(f"\\node[text={_color(color)},anchor=base,inner sep=0pt] at ({x:.1f},{y:.1f}) {{{_tex(line)}}};")
+
+
+def diagram(d: Diagram, width: float = 450) -> str:
+    x0, y0, x1, y1 = diagrams.bounds(d)
+    scale = min(0.6, width / (x1 - x0), 620 / (y1 - y0))
+    canvas = _Canvas(scale)
+    diagrams.draw(d, canvas)
+    size = diagrams.FONT_SIZE * scale
+    return (f"\\begin{{center}}\n\\definecolor{{ink}}{{HTML}}{{{diagrams.INK[1:].upper()}}}\n"
+            f"\\begin{{tikzpicture}}[x={scale:.3f}pt,y=-{scale:.3f}pt,font=\\fontsize{{{size:.1f}}}{{{size * 1.2:.1f}}}\\selectfont]\n"
+            + "\n".join(canvas.parts) + "\n\\end{tikzpicture}\n\\end{center}")
+
+
+def chart(c: Chart) -> str:
+    rows = charts.rows(c)[1:]
+    ticks = ",".join(str(i) for i in range(len(rows)))
+    options = ["width=0.85\\linewidth", "height=7cm", f"title={{{_tex(c.title)}}}", f"xlabel={{{_tex(c.x_label)}}}",
+               f"ylabel={{{_tex(c.y_label)}}}", f"xtick={{{ticks}}}",
+               "xticklabels={" + ",".join(f"{{{_tex(str(r[0]))}}}" for r in rows) + "}", "legend style={at={(0.5,-0.28)},anchor=north,legend columns=-1}"]
+    if c.kind == "bar":
+        options += ["ybar", "ymin=0" if all((v or 0) >= 0 for r in rows for v in r[1:]) else "", "enlarge x limits=0.2",
+                    f"bar width={min(24, 220 / max(1, len(rows) * len(c.series))):.0f}pt"]
+    lines = []
+    for k, name in enumerate(charts.names(c), 1):
+        points = " ".join(f"({i},{r[k]})" for i, r in enumerate(rows) if r[k] is not None)
+        lines.append(f"\\addplot{'+[mark=*]' if c.kind == 'line' else ''} coordinates {{{points}}};" if c.kind == "line"
+                     else f"\\addplot coordinates {{{points}}};")
+        if len(c.series) > 1:
+            lines.append(f"\\addlegendentry{{{_tex(name)}}}")
+    return ("\\begin{center}\n\\begin{tikzpicture}\n\\begin{axis}[\n  " + ",\n  ".join(filter(None, options)) + "]\n"
+            + "\n".join(lines) + "\n\\end{axis}\n\\end{tikzpicture}\n\\end{center}")

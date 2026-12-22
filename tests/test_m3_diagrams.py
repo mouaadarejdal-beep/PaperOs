@@ -10,7 +10,7 @@ from pypdf import PdfReader
 
 from conftest import SAMPLES, expected
 from paperos.checks import CheckedReader
-from paperos.exporters.diagram import to_drawio, to_pdf, to_svg
+from paperos.exporters.diagram import svg_text, to_drawio, to_pdf, to_svg
 from paperos.model import UNSURE_BELOW, Diagram, Document, Edge, Node
 from paperos.pipeline import read_photo
 from paperos.server import app
@@ -117,16 +117,73 @@ def test_shape_only_one_read_saw_is_added_and_flagged():
 def test_browser_edit_diagram(page, fake_reader, tmp_path):
     fake_reader(Document(type="diagram", diagram=FLOW))
     page.set_input_files("input[type=file]", SAMPLES / "diagrams" / next(iter(DIAGRAMS)))
-    page.wait_for_selector("#review .preview svg")
-    page.locator("#review .nodes input").first.fill("Begin")
-    page.wait_for_function("document.querySelector('#review .preview').textContent.includes('Begin')")
-    page.locator("#review .edges button[title='Reverse']").first.click()
+    page.wait_for_selector("#review .board .joint-element")
+    start = page.locator(".joint-element[model-id='n:a']")
+    start.dblclick()  # rename in place
+    page.fill(".board .label-editor", "Begin")
+    page.keyboard.press("Enter")
+    page.wait_for_function("document.querySelector(\"[model-id='n:a']\").textContent.includes('Begin')")
+    start.click()  # colour it and move it
+    page.locator(".board .context .swatch").nth(1).click()
+    box = start.bounding_box()
+    page.mouse.move(box["x"] + 10, box["y"] + 10)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 70, box["y"] + 10, steps=6)
+    page.mouse.up()
+    page.locator(".joint-link[model-id='e:0'] [joint-selector=wrapper]").click(force=True)
+    page.click(".board .context button[title=Reverse]")
+    page.click(".board .context button[title='Dashed line']")
     with page.expect_download() as d:
         page.click("button[data-format=drawio]")
     d.value.save_as(tmp_path / "d.drawio")
     c = cells(tmp_path / "d.drawio")
     first = next(x for x in c.values() if x.get("edge"))
     assert (c[first.get("source")].get("value"), c[first.get("target")].get("value")) == ("ok?", "Begin")
+    assert "dashed=1" in first.get("style")
+    begin = next(x for x in c.values() if x.get("value") == "Begin")
+    assert "fillColor=#fde3c6" in begin.get("style") and float(begin[0].get("x")) > 100 + 30
+
+
+def test_browser_diagram_add_connect_undo(page, fake_reader, tmp_path):
+    fake_reader(Document(type="diagram", diagram=FLOW))
+    page.set_input_files("input[type=file]", SAMPLES / "diagrams" / next(iter(DIAGRAMS)))
+    page.wait_for_selector("#review .board .joint-element")
+    assert page.locator("#doubts").text_content() == ""
+    page.click(".board .shapes button[data-shape=ellipse]")
+    area = page.locator(".board .canvas").bounding_box()
+    page.mouse.click(area["x"] + 40, area["y"] + area["height"] - 60)
+    assert page.locator(".board .joint-element").count() == 7
+    handle = page.locator(".board .joint-tool[data-tool-name=connect]").first.bounding_box()  # the connect handle
+    target = page.locator(".joint-element[model-id='n:c']").bounding_box()
+    page.mouse.move(handle["x"] + handle["width"] / 2, handle["y"] + handle["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(target["x"] + target["width"] / 2, target["y"] + target["height"] / 2, steps=8)
+    page.mouse.up()
+    page.wait_for_function("document.querySelectorAll('.board .joint-link').length === 5")
+    page.locator(".board").press("Control+z")
+    page.wait_for_function("document.querySelectorAll('.board .joint-link').length === 4")
+    page.locator(".board").press("Control+y")
+    page.wait_for_function("document.querySelectorAll('.board .joint-link').length === 5")
+    with page.expect_download() as d:
+        page.click("button[data-format=svg]")
+    d.value.save_as(tmp_path / "d.svg")
+    assert (tmp_path / "d.svg").read_text("utf-8").count("<ellipse") >= 2
+
+
+def test_colours_reach_every_format(tmp_path):
+    d = FLOW.model_copy(deep=True)
+    d.nodes[0].fill, d.nodes[0].stroke, d.nodes[5].fill = "#ffd6d6", "#e5484d", "#d9e6ff"
+    d.edges[0].color, d.edges[0].dashed = "#2563eb", True
+    svg = svg_text(d)
+    assert 'fill="#ffd6d6"' in svg and 'stroke="#e5484d"' in svg and 'fill="#d9e6ff" fill-opacity="0.35"' in svg and "#2563eb" in svg
+    to_drawio(d, tmp_path / "d.drawio")
+    styles = " ".join(c.get("style") or "" for c in cells(tmp_path / "d.drawio").values())
+    assert "fillColor=#ffd6d6" in styles and "strokeColor=#2563eb" in styles and "dashed=1" in styles and "opacity=35" in styles
+    to_pdf(d, tmp_path / "d.pdf")
+    from paperos.exporters import diagram as drawing, tikz
+    png, _, _ = drawing.png(d)
+    assert png.startswith(b"\x89PNG")
+    assert "{rgb,255:red,255;green,214;blue,214}" in tikz.diagram(d) and "fill opacity=0.35" in tikz.diagram(d)
 
 
 def test_export_formats():
@@ -187,7 +244,7 @@ def test_label_tolerance():
 @pytest.mark.live
 @pytest.mark.parametrize("name", DIAGRAMS)
 def test_sample_diagram(name, tmp_path):
-    _, doc = read_photo(SAMPLES / "diagrams" / name)
+    _, doc = read_photo(SAMPLES / "diagrams" / name, "diagram")  # some pages also hold a chart
     d, want = doc.diagram, DIAGRAMS[name]
     by_id = {n.id: label(n, want["nodes"]) for n in d.nodes}
     nodes = match_all([(t,) for t in by_id.values()], [(p,) for p in want["nodes"]])

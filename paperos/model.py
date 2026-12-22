@@ -1,13 +1,16 @@
 """The middle JSON: the only thing readers produce and exporters consume."""
 import re
-from typing import Annotated, Literal, Optional
+from typing import Annotated, Literal, Optional, Union
 
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
 
 UNSURE_BELOW = 0.8
 
 # Office files cannot contain control characters, so they never enter the middle JSON.
 Str = Annotated[str, AfterValidator(lambda s: re.sub(r"[\x00-\x08\x0b-\x1f\x7f\ufffe\uffff]", "", s))]
+# Colours chosen in the editor: "#rrggbb" only, so that no exporter has to escape them.
+Color = Optional[Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]]
+FONTS = ("serif", "sans", "mono", "hand")
 
 
 class Cell(BaseModel):
@@ -59,6 +62,8 @@ class Node(BaseModel):
     w: float = Field(gt=0)
     h: float = Field(gt=0)
     confidence: float = 1.0
+    fill: Color = None  # None: white, or see-through for an empty circle
+    stroke: Color = None  # outline and label; None: ink
 
     @property
     def cx(self) -> float:
@@ -75,6 +80,8 @@ class Edge(BaseModel):
     label: Str = ""
     arrow: Literal["forward", "both", "none"] = "forward"
     confidence: float = 1.0
+    color: Color = None
+    dashed: bool = False
 
 
 class Diagram(BaseModel):
@@ -133,17 +140,44 @@ class Chart(BaseModel):
     series: list[Series]
 
 
-class Block(BaseModel):
-    kind: Literal["heading", "paragraph", "bullet", "number"] = "paragraph"
+class Run(BaseModel):
+    """A piece of a block with one look, set in the editor."""
     text: Str
+    bold: bool = False
+    italic: bool = False
+    underline: bool = False
+    color: Color = None
+    font: Optional[Literal[FONTS]] = None
+    size: Optional[int] = Field(None, ge=8, le=48, description="Points")
+
+    @property
+    def plain(self) -> bool:
+        return self == Run(text=self.text)
+
+
+class Block(BaseModel):
+    """`runs` is empty until the user styles the text; then `text` is always their text put together."""
+    kind: Literal["heading", "paragraph", "bullet", "number"] = "paragraph"
+    text: Str = ""
     confidence: float = 1.0
+    runs: list[Run] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _same_text(self):
+        if self.runs:
+            self.text = "".join(r.text for r in self.runs)
+        return self
+
+    def pieces(self) -> list[Run]:
+        """The block as runs, also when it has no styles."""
+        return self.runs or [Run(text=self.text)]
 
 
 class Text(BaseModel):
     blocks: list[Block]
 
 
-Kind = Literal["diagram", "math", "chart", "table", "text"]
+Kind = Literal["diagram", "math", "chart", "table", "text", "mixed"]
 
 
 class Look(BaseModel):
@@ -152,17 +186,42 @@ class Look(BaseModel):
     turns: int = Field(0, description="Quarter turns counter-clockwise that make the writing upright")
 
 
+class Box(BaseModel):
+    """A place on the photo, as fractions of its width and height."""
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+    w: float = Field(gt=0, le=1)
+    h: float = Field(gt=0, le=1)
+
+
 class Document(BaseModel):
-    """`type` says which one of the other fields is filled."""
-    type: Kind
+    """`type` says which one of the other fields is filled. A mixed page has parts, in reading order.
+    A part of type "image" has no reading, only a picture."""
+    type: Union[Kind, Literal["image"]]
     table: Optional[Table] = None
     diagram: Optional[Diagram] = None
     math: Optional[Math] = None
     chart: Optional[Chart] = None
     text: Optional[Text] = None
+    parts: list["Document"] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    # Only for the parts of a mixed page:
+    box: Optional[Box] = None
+    color: Optional[Str] = Field(None, description="Colour of the ink, when it was recognised")
+    picture: str = Field("", pattern=r"^[A-Za-z0-9+/=]*$", description="This region of the photo, a JPEG in base64")
+    show: Literal["reading", "photo", "both"] = Field("reading", description="What exports and the review page contain")
+    note: Str = Field("", description="Warning printed with the picture")
+    beside: bool = Field(True, description="Off once the user moved the part: it no longer sits next to others")
+
+    @field_validator("parts")
+    @classmethod
+    def _one_level(cls, parts):
+        if any(p.type == "mixed" for p in parts):
+            raise ValueError("a part of a mixed page cannot be mixed itself")
+        return parts
 
     def is_empty(self) -> bool:
-        return not ((self.table and self.table.rows) or (self.diagram and self.diagram.nodes)
+        return not (self.picture or (self.table and self.table.rows) or (self.diagram and self.diagram.nodes)
                     or (self.math and self.math.equations) or (self.text and self.text.blocks)
-                    or (self.chart and self.chart.categories and self.chart.series))
+                    or (self.chart and self.chart.categories and self.chart.series)
+                    or any(not p.is_empty() for p in self.parts))

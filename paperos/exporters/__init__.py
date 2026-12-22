@@ -1,15 +1,15 @@
 """One exporter per output format. Exporters only see the middle JSON (paperos.model)."""
 from pathlib import Path
-from typing import Callable, NamedTuple
+from typing import Callable, NamedTuple, Optional
 
-from paperos.exporters import chart, diagram, math, table, text
+from paperos.exporters import chart, diagram, math, page, table, text
 from paperos.exporters.errors import ExportError  # noqa: F401
 from paperos.model import Document
 
 
 class Format(NamedTuple):
     label: str
-    write: Callable[[Document, Path], None]
+    write: Callable[[Document, Path], Optional[Path]]  # returns the real path when it had to pick another extension
 
 
 # For each document type, the formats that make sense for it. The id is the file extension.
@@ -38,6 +38,12 @@ FORMATS: dict[str, dict[str, Format]] = {
     "table": {
         "xlsx": Format("Excel", lambda d, p: table.to_xlsx(d.table, p)),
         "csv": Format("CSV", lambda d, p: table.to_csv(d.table, p)),
+    },
+    "mixed": {
+        "docx": Format("Word", page.to_docx),
+        "pdf": Format("PDF", page.to_pdf),
+        "tex": Format("LaTeX", page.to_tex),
+        "md": Format("Markdown", page.to_md),
     },
 }
 
