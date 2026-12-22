@@ -9,3 +9,6 @@ out/
 CLAUDE.md
 samples/tests/
 *.msi
+
+# Design references (screenshots of other sites): kept on this computer only
+docs/design/
