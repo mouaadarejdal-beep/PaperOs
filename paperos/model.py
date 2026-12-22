@@ -2,12 +2,15 @@
 import re
 from typing import Annotated, Literal, Optional, Union
 
-from pydantic import AfterValidator, BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
 
 UNSURE_BELOW = 0.8
 
 # Office files cannot contain control characters, so they never enter the middle JSON.
 Str = Annotated[str, AfterValidator(lambda s: re.sub(r"[\x00-\x08\x0b-\x1f\x7f\ufffe\uffff]", "", s))]
+# Colours chosen in the editor: "#rrggbb" only, so that no exporter has to escape them.
+Color = Optional[Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]]
+FONTS = ("serif", "sans", "mono", "hand")
 
 
 class Cell(BaseModel):
@@ -59,6 +62,8 @@ class Node(BaseModel):
     w: float = Field(gt=0)
     h: float = Field(gt=0)
     confidence: float = 1.0
+    fill: Color = None  # None: white, or see-through for an empty circle
+    stroke: Color = None  # outline and label; None: ink
 
     @property
     def cx(self) -> float:
@@ -75,6 +80,8 @@ class Edge(BaseModel):
     label: Str = ""
     arrow: Literal["forward", "both", "none"] = "forward"
     confidence: float = 1.0
+    color: Color = None
+    dashed: bool = False
 
 
 class Diagram(BaseModel):
@@ -133,10 +140,37 @@ class Chart(BaseModel):
     series: list[Series]
 
 
-class Block(BaseModel):
-    kind: Literal["heading", "paragraph", "bullet", "number"] = "paragraph"
+class Run(BaseModel):
+    """A piece of a block with one look, set in the editor."""
     text: Str
+    bold: bool = False
+    italic: bool = False
+    underline: bool = False
+    color: Color = None
+    font: Optional[Literal[FONTS]] = None
+    size: Optional[int] = Field(None, ge=8, le=48, description="Points")
+
+    @property
+    def plain(self) -> bool:
+        return self == Run(text=self.text)
+
+
+class Block(BaseModel):
+    """`runs` is empty until the user styles the text; then `text` is always their text put together."""
+    kind: Literal["heading", "paragraph", "bullet", "number"] = "paragraph"
+    text: Str = ""
     confidence: float = 1.0
+    runs: list[Run] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _same_text(self):
+        if self.runs:
+            self.text = "".join(r.text for r in self.runs)
+        return self
+
+    def pieces(self) -> list[Run]:
+        """The block as runs, also when it has no styles."""
+        return self.runs or [Run(text=self.text)]
 
 
 class Text(BaseModel):

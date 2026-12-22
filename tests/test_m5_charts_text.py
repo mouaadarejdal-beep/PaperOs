@@ -16,7 +16,7 @@ from paperos.checks import CheckedReader
 from paperos.cleanup import find_tilt, straighten
 from paperos.exporters.chart import to_csv, to_py, to_svg_text, to_xlsx
 from paperos.exporters.text import to_docx, to_txt
-from paperos.model import UNSURE_BELOW, Block, Cell, Chart, Document, Point, Series, Table, Text
+from paperos.model import UNSURE_BELOW, Block, Cell, Chart, Document, Point, Run, Series, Table, Text
 from paperos.pipeline import read_photo
 from paperos.server import app
 
@@ -127,12 +127,44 @@ def test_browser_edit_chart(page, fake_reader, tmp_path):
 def test_browser_edit_text(page, fake_reader, tmp_path):
     fake_reader(Document(type="text", text=TEXT))
     page.set_input_files("input[type=file]", SAMPLES / "text" / next(iter(TEXTS)))
-    page.wait_for_selector("#review textarea")
-    page.locator("#review textarea").nth(1).fill("Changed")
+    page.wait_for_selector("#review .ql-editor")
+    page.locator("#review .ql-editor > *").nth(1).click()
+    page.keyboard.press("End")
+    page.keyboard.press("Shift+Home")
+    page.keyboard.type("Changed")
+    page.keyboard.press("Shift+Home")
+    page.keyboard.press("Control+b")
+    page.locator("#review .ql-editor > *").nth(0).click()  # the heading, in a font and a size
+    page.keyboard.press("End")
+    page.keyboard.press("Shift+Home")
+    page.click(".ql-font .ql-picker-label")
+    page.click(".ql-font .ql-picker-item[data-value=serif]")
+    page.click(".ql-size .ql-picker-label")
+    page.click(".ql-size .ql-picker-item[data-value='24pt']")
     with page.expect_download() as d:
         page.click("button[data-format=txt]")
     d.value.save_as(tmp_path / "t.txt")
-    assert "Changed" in (tmp_path / "t.txt").read_text("utf-8")
+    assert (tmp_path / "t.txt").read_text("utf-8").startswith("Notes\n\nChanged\n\n- one\n1. first\n2. second")
+    with page.expect_download() as d:
+        page.click("button[data-format=docx]")
+    d.value.save_as(tmp_path / "t.docx")
+    paragraphs = docx.Document(tmp_path / "t.docx").paragraphs
+    assert [(r.text, r.bold) for r in paragraphs[1].runs] == [("Changed", True)]
+    heading = paragraphs[0].runs[0]
+    assert (heading.font.name, heading.font.size.pt, paragraphs[0].style.name) == ("Georgia", 24, "Heading 1")
+
+
+def test_styled_text_in_word(tmp_path):
+    styled = Text(blocks=[Block(text="ignored", runs=[Run(text="Red "), Run(text="bold", bold=True, color="#e5484d"),
+                                                       Run(text=" mono", font="mono", size=14, italic=True, underline=True)])])
+    assert styled.blocks[0].text == "Red bold mono"
+    to_docx(styled, tmp_path / "s.docx")
+    runs = docx.Document(tmp_path / "s.docx").paragraphs[0].runs
+    assert [r.text for r in runs] == ["Red ", "bold", " mono"]
+    assert (runs[1].bold, str(runs[1].font.color.rgb)) == (True, "E5484D")
+    assert (runs[2].font.name, runs[2].font.size.pt, runs[2].italic, runs[2].underline) == ("Courier New", 14, True, True)
+    to_txt(styled, tmp_path / "s.txt")
+    assert (tmp_path / "s.txt").read_text("utf-8") == "Red bold mono\n"
 
 
 @pytest.mark.skipif(not office.installed("Excel"), reason="Excel is not installed")

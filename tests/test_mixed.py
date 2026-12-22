@@ -20,7 +20,7 @@ from paperos.exporters.browser import find_browser
 from paperos.exporters.math import to_pdf as math_pdf
 from paperos.exporters.omml import M
 from paperos.latex import canonical
-from paperos.model import (UNSURE_BELOW, Block, Cell, Chart, Diagram, Document, Edge, Equation, Math, Node, Point, Series,
+from paperos.model import (UNSURE_BELOW, Block, Cell, Chart, Diagram, Document, Edge, Equation, Math, Node, Point, Run, Series,
                            Table, Text)
 from paperos.pipeline import read_photo
 from paperos.server import app
@@ -184,9 +184,12 @@ def test_a_single_part_becomes_that_type(fake_reader):
 def test_browser_review_and_download(page, fake_reader, tmp_path):
     fake_reader(PAGE)
     page.set_input_files("input[type=file]", GENERATED)
-    page.wait_for_selector("#review .part .preview svg")
+    page.wait_for_selector("#review .part .board .joint-element")
     assert page.locator("#kind").input_value() == "mixed" and page.locator("#review .part").count() == 6
-    page.locator("#review .part").nth(0).locator("textarea").first.fill("New title")
+    page.locator("#review .part").nth(0).locator(".ql-editor > *").first.click()
+    page.keyboard.press("End")
+    page.keyboard.press("Shift+Home")
+    page.keyboard.type("New title")
     page.locator("#review .part").nth(5).get_by_role("button", name="Delete part").click()
     page.locator("#review .part").nth(4).get_by_role("button", name="Move up").click()
     with page.expect_download() as d:
@@ -243,3 +246,26 @@ def test_live_flowchart_next_to_a_chart(name, tmp_path):
     print([p.type for p in doc.parts], [c.chart.model_dump() for c in doc.parts if c.chart], doc.warnings)
     assert sorted(p.type for p in doc.parts if p.type != "text") == ["chart", "diagram", "diagram"]
     export_all(doc, tmp_path)
+
+
+STYLED = mixed(Document(type="text", text=Text(blocks=[
+    Block(kind="heading", text="", runs=[Run(text="Big ", size=24), Run(text="idea", italic=True, color="#2563eb")]),
+    Block(text="", runs=[Run(text="Plain, "), Run(text="bold", bold=True), Run(text=" and "), Run(text="code", font="mono", underline=True)])])),
+    maths("x^2"))
+
+
+def test_styles_in_markdown_latex_and_pdf(tmp_path):
+    md = save(STYLED, tmp_path, "md").read_text("utf-8")
+    assert md.startswith("# Big *idea*\n\nPlain, **bold** and code")
+    tex = save(STYLED, tmp_path, "tex").read_text("utf-8")
+    assert r"\section*{{\fontsize{24}{29}\selectfont Big} \textcolor[HTML]{2563EB}{\textit{idea}}}" in tex
+    assert r"Plain, \textbf{bold} and {\ttfamily \underline{code}}" in tex
+    from paperos.exporters.page import _html_text
+    html = _html_text(STYLED.parts[0].text)
+    assert '<span style="color:#2563eb"><i>idea</i></span>' in html and "<b>bold</b>" in html and "font-family:'Courier New'" in html
+
+
+def test_bad_colours_and_fonts_are_refused():
+    for bad in ({"color": "red;background:url(x)"}, {"font": "Wingdings"}, {"size": 400}):
+        assert client.post("/api/export/md", json=mixed(Document(type="text", text=Text(
+            blocks=[Block(runs=[Run.model_construct(text="a", **bad)])]))).model_dump()).status_code == 422

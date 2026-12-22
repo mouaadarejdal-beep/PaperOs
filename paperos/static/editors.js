@@ -1,3 +1,5 @@
+import { diagram } from "./board.js";
+
 // One editor per document type. Each shows `doc` in `box`, writes corrections straight
 // into `doc`, and calls `changed()` afterwards. Elements with class "unsure" need a check.
 const UNSURE_BELOW = 0.8;
@@ -78,63 +80,6 @@ const choice = (options, value, onchange) => {
 };
 const small = (title, sign, onclick) => make("button", { type: "button", title, ariaLabel: title, textContent: sign, onclick });
 
-const SHAPES = [["rectangle", "Rectangle"], ["rounded", "Rounded"], ["ellipse", "Circle"], ["diamond", "Diamond"],
-  ["cylinder", "Database"], ["person", "Person"], ["text", "Text only"]];
-const ARROWS = [["forward", "\u2192"], ["both", "\u2194"], ["none", "\u2014"]];
-
-function diagram(doc, box, changed) {
-  const d = doc.diagram;
-  const redraw = preview(doc, box);
-  const nodes = make("div", { className: "list nodes" });
-  const edges = make("div", { className: "list edges" });
-
-  // One line of a list. Any change in it means the user has checked it.
-  function line(item, ...fields) {
-    const row = make("div", {}, ...fields);
-    row.classList.toggle("unsure", item.confidence < UNSURE_BELOW);
-    const checked = () => { item.confidence = 1; row.classList.remove("unsure"); changed(); redraw(); };
-    row.addEventListener("input", checked);
-    return row;
-  }
-  const refresh = () => { draw(); changed(); redraw(); };
-
-  function draw() {
-    const names = d.nodes.map((n, i) => [n.id, n.text || `(shape ${i + 1})`]);
-    nodes.replaceChildren(...d.nodes.map((n) => line(n,
-      make("input", { value: n.text, ariaLabel: "Label", oninput: (e) => {
-        n.text = e.target.value;
-        for (const option of edges.querySelectorAll("option")) if (option.value === n.id) option.textContent = n.text;
-      } }),
-      choice(SHAPES, n.shape, (v) => { n.shape = v; redraw(); }),
-      small("Delete", "\u00d7", () => {
-        d.nodes = d.nodes.filter((x) => x !== n);
-        d.edges = d.edges.filter((e) => e.source !== n.id && e.target !== n.id);
-        refresh();
-      }))));
-    edges.replaceChildren(...d.edges.map((e) => line(e,
-      choice(names, e.source, (v) => { e.source = v; redraw(); }),
-      choice(ARROWS, e.arrow, (v) => { e.arrow = v; redraw(); }),
-      choice(names, e.target, (v) => { e.target = v; redraw(); }),
-      make("input", { value: e.label, placeholder: "label", ariaLabel: "Arrow label", oninput: (ev) => { e.label = ev.target.value; } }),
-      small("Reverse", "\u21c4", () => { [e.source, e.target, e.confidence] = [e.target, e.source, 1]; refresh(); }),
-      small("Delete", "\u00d7", () => { d.edges = d.edges.filter((x) => x !== e); refresh(); }))));
-  }
-
-  draw();
-  box.append(
-    make("h2", { textContent: "Shapes" }), nodes,
-    make("div", { className: "tools" }, make("button", { type: "button", textContent: "Add shape", onclick: () => {
-      const bottom = Math.max(0, ...d.nodes.map((n) => n.y + n.h));
-      d.nodes.push({ id: crypto.randomUUID(), text: "New", shape: "rectangle", x: 20, y: bottom + 40, w: 120, h: 60, confidence: 1 });
-      refresh();
-    } })),
-    make("h2", { textContent: "Arrows" }), edges,
-    make("div", { className: "tools" }, make("button", { type: "button", textContent: "Add arrow", onclick: () => {
-      if (d.nodes.length < 2) return;
-      d.edges.push({ source: d.nodes[0].id, target: d.nodes[1].id, label: "", arrow: "forward", confidence: 1 });
-      refresh();
-    } })));
-}
 
 function math(doc, box, changed) {
   const redraw = preview(doc, box);
@@ -213,30 +158,105 @@ function chart(doc, box, changed) {
       } })));
 }
 
-const BLOCKS = [["heading", "Heading"], ["paragraph", "Paragraph"], ["bullet", "Bullet"], ["number", "Numbered"]];
+// ---------------------------------------------------------------- text: a small word processor (vendor/quill)
+const FONTS = { serif: "Serif", sans: "Sans", mono: "Mono", hand: "Hand" };
+const SIZES = [10, 12, 14, 18, 24, 32];
+let quillReady = false;
+function setupQuill() {
+  if (quillReady) return;
+  quillReady = true;
+  const Font = Quill.import("attributors/class/font");
+  Font.whitelist = Object.keys(FONTS);
+  Quill.register(Font, true);
+  const Size = Quill.import("attributors/style/size");
+  Size.whitelist = SIZES.map((s) => `${s}pt`);
+  Quill.register(Size, true);
+  const { ClassAttributor, Scope } = Quill.import("parchment");
+  Quill.register(new ClassAttributor("unsure", "unsure", { scope: Scope.BLOCK }), true); // class "unsure-yes"
+}
+
+// "#abc", "#aabbcc" or "rgb(1, 2, 3)" -> "#aabbcc"; anything else is dropped.
+function hex(color) {
+  if (!color) return null;
+  let m = /^#([0-9a-f]{3})$/i.exec(color);
+  if (m) return `#${[...m[1]].map((c) => c + c).join("")}`.toLowerCase();
+  if (/^#[0-9a-f]{6}$/i.test(color)) return color.toLowerCase();
+  m = /^rgba?\((\d+),\s*(\d+),\s*(\d+)/i.exec(color);
+  return m ? `#${m.slice(1, 4).map((v) => Number(v).toString(16).padStart(2, "0")).join("")}` : null;
+}
+
+function toDelta(blocks) {
+  const ops = [];
+  for (const block of blocks) {
+    const runs = block.runs?.length ? block.runs : [{ text: block.text }];
+    for (const r of runs) {
+      const attributes = {};
+      for (const key of ["bold", "italic", "underline"]) if (r[key]) attributes[key] = true;
+      if (r.color) attributes.color = r.color;
+      if (r.font) attributes.font = r.font;
+      if (r.size) attributes.size = `${r.size}pt`;
+      if (r.text) ops.push({ insert: r.text.replace(/\n/g, " "), attributes });
+    }
+    const line = { heading: { header: 1 }, bullet: { list: "bullet" }, number: { list: "ordered" } }[block.kind] || {};
+    if (block.confidence < UNSURE_BELOW) line.unsure = "yes";
+    ops.push({ insert: "\n", attributes: line });
+  }
+  return { ops };
+}
+
+function fromDelta(delta) {
+  const blocks = [];
+  delta.eachLine((line, attributes) => {
+    const runs = [];
+    for (const op of line.ops) {
+      if (typeof op.insert !== "string") continue;
+      const a = op.attributes || {}, run = { text: op.insert };
+      for (const key of ["bold", "italic", "underline"]) if (a[key]) run[key] = true;
+      if (hex(a.color)) run.color = hex(a.color);
+      if (FONTS[a.font]) run.font = a.font;
+      const size = parseInt(a.size, 10);
+      if (size >= 8 && size <= 48) run.size = size;
+      runs.push(run);
+    }
+    const text = runs.map((r) => r.text).join("");
+    if (!text.trim()) return;
+    const kind = attributes.header ? "heading" : attributes.list === "ordered" ? "number" : attributes.list ? "bullet" : "paragraph";
+    const styled = runs.some((r) => Object.keys(r).length > 1);
+    blocks.push({ kind, text, confidence: attributes.unsure ? 0.5 : 1, runs: styled ? runs : [] });
+  });
+  return blocks;
+}
 
 function text(doc, box, changed) {
-  const list = make("div", { className: "list text" });
-  const draw = () => list.replaceChildren(...doc.text.blocks.map((block) => {
-    const row = make("div", {},
-      choice(BLOCKS, block.kind, (v) => { block.kind = v; row.dataset.kind = v; }),
-      make("textarea", { value: block.text, rows: Math.max(1, Math.ceil(block.text.length / 48)), ariaLabel: "Text", oninput: (e) => {
-        block.text = e.target.value;
-        block.confidence = 1;
-        row.classList.remove("unsure");
-        changed();
-      } }),
-      small("Delete", "\u00d7", () => { doc.text.blocks = doc.text.blocks.filter((x) => x !== block); draw(); changed(); }));
-    row.dataset.kind = block.kind;
-    row.classList.toggle("unsure", block.confidence < UNSURE_BELOW);
-    return row;
-  }));
-  draw();
-  box.append(list, make("div", { className: "tools" }, make("button", { type: "button", textContent: "Add paragraph", onclick: () => {
-    doc.text.blocks.push({ kind: "paragraph", text: "", confidence: 1 });
-    draw();
-    list.lastChild.querySelector("textarea").focus();
-  } })));
+  setupQuill();
+  const writer = make("div", { className: "writer" });
+  const area = make("div");
+  writer.append(area);
+  box.append(writer);
+  const quill = new Quill(area, {
+    theme: "snow",
+    formats: ["bold", "italic", "underline", "color", "font", "size", "header", "list", "unsure"],
+    modules: { toolbar: [
+      [{ font: [false, ...Object.keys(FONTS)] }, { size: [false, ...SIZES.map((s) => `${s}pt`)] }],
+      ["bold", "italic", "underline", { color: [] }],
+      [{ header: 1 }, { list: "bullet" }, { list: "ordered" }],
+      ["clean"]] },
+  });
+  quill.setContents(toDelta(doc.text.blocks), "silent");
+  quill.history.clear();
+  quill.on("text-change", (delta, old, source) => {
+    if (source === "user") { // a line the user touched counts as checked
+      let at = 0;
+      for (const op of delta.ops) {
+        if (op.retain && !op.attributes) { at += op.retain; continue; }
+        const length = op.retain || (typeof op.insert === "string" ? op.insert.length : 1);
+        quill.formatLine(at, Math.max(1, op.delete ? 1 : length), "unsure", false, "silent");
+        if (!op.delete) at += length;
+      }
+    }
+    doc.text.blocks = fromDelta(quill.getContents());
+    changed();
+  });
 }
 
 const NAMES = { table: "Table", diagram: "Diagram", math: "Equations", chart: "Chart", text: "Text", image: "Photo" };

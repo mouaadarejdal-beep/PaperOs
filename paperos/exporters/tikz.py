@@ -3,7 +3,7 @@ from itertools import groupby
 
 from paperos.exporters import chart as charts
 from paperos.exporters import diagram as diagrams
-from paperos.model import Chart, Diagram, Table, Text
+from paperos.model import Block, Chart, Diagram, Table, Text
 
 _ESCAPES = {"\\": r"\textbackslash{}", "{": r"\{", "}": r"\}", "$": r"\$", "&": r"\&", "#": r"\#", "%": r"\%", "_": r"\_",
             "^": r"\textasciicircum{}", "~": r"\textasciitilde{}", "<": r"\textless{}", ">": r"\textgreater{}", "|": r"\textbar{}",
@@ -47,12 +47,39 @@ def document(body: str) -> str:
     return f"{note}{_PREAMBLE}{body}\n\n\\end{{document}}\n"
 
 
-def _tex(s: str) -> str:
+def _tex(s: str, keep_edges: bool = False) -> str:
     def one(c):
         if c in _SYMBOLS:
             return f"\\{_SYMBOLS[c]}{{}}" if _SYMBOLS[c].startswith("text") else f"$\\{_SYMBOLS[c]}$"
         return _ESCAPES.get(c, c)
-    return "".join(map(one, " ".join(s.split())))
+    s = " ".join(s.split()) if not keep_edges else (" " if s[:1].isspace() else "") + " ".join(s.split()) + (
+        " " if s[-1:].isspace() and s.strip() else "")
+    return "".join(map(one, s))
+
+
+_FAMILY = {"serif": "\\rmfamily", "sans": "\\sffamily", "mono": "\\ttfamily", "hand": "\\sffamily\\itshape"}
+
+
+def _runs(block: Block) -> str:
+    if not block.runs:
+        return _tex(block.text)
+    out = []
+    for r in block.pieces():
+        body = _tex(r.text, keep_edges=True)
+        if not body.strip():
+            out.append(body)
+            continue
+        lead, core, tail = body[:len(body) - len(body.lstrip())], body.strip(), body[len(body.rstrip()):]
+        for on, command in ((r.bold, "textbf"), (r.italic, "textit"), (r.underline, "underline")):
+            if on:
+                core = f"\\{command}{{{core}}}"
+        if r.color:
+            core = f"\\textcolor[HTML]{{{r.color[1:].upper()}}}{{{core}}}"
+        if r.font or r.size:
+            size = f"\\fontsize{{{r.size}}}{{{r.size * 1.2:.0f}}}\\selectfont " if r.size else ""
+            core = f"{{{_FAMILY[r.font] + ' ' if r.font else ''}{size}{core}}}"
+        out.append(lead + core + tail)
+    return "".join(out).strip()
 
 
 def picture(name: str, share: float, note: str) -> str:
@@ -68,7 +95,7 @@ def side_by_side(columns: list[tuple[float, str]]) -> str:
 def text(t: Text) -> str:
     out = []
     for kind, blocks in groupby(t.blocks, lambda b: b.kind):
-        lines = [_tex(b.text) for b in blocks]
+        lines = [_runs(b) for b in blocks]
         if kind == "heading":
             out += [f"\\section*{{{x}}}" for x in lines]
         elif kind == "paragraph":
@@ -108,6 +135,14 @@ def table(t: Table) -> str:
     return "\\begin{center}\n" + "\n".join([*lines, "\\end{tabular}"]) + "\n\\end{center}"
 
 
+def _color(color) -> str:
+    """"#rrggbb" as an xcolor expression; the ink has a name."""
+    if color == diagrams.INK:
+        return "ink"
+    r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+    return f"{{rgb,255:red,{r};green,{g};blue,{b}}}"
+
+
 class _Canvas:
     """Same calls as the SVG canvas of diagrams."""
 
@@ -115,21 +150,24 @@ class _Canvas:
         self.parts, self.scale = [], scale
 
     def polygon(self, points, fill, stroke=diagrams.INK):
-        options = ",".join(filter(None, [f"fill={'ink' if fill == diagrams.INK else 'white'}" if fill else "", "draw=ink" if stroke else ""]))
+        options = ",".join(filter(None, [f"fill={_color(fill)}" if fill else "", f"draw={_color(stroke)}" if stroke else ""]))
         self.parts.append(f"\\path[{options}] " + " -- ".join(f"({x:.1f},{y:.1f})" for x, y in points) + " -- cycle;")
 
-    def rounded(self, x, y, w, h, r):
-        self.parts.append(f"\\path[fill=white,draw=ink,rounded corners={r * self.scale:.1f}pt] ({x:.1f},{y:.1f}) rectangle ({x + w:.1f},{y + h:.1f});")
+    def rounded(self, x, y, w, h, r, fill=diagrams.WHITE, stroke=diagrams.INK):
+        self.parts.append(f"\\path[fill={_color(fill)},draw={_color(stroke)},rounded corners={r * self.scale:.1f}pt] "
+                          f"({x:.1f},{y:.1f}) rectangle ({x + w:.1f},{y + h:.1f});")
 
-    def ellipse(self, cx, cy, rx, ry, fill):
-        self.parts.append(f"\\path[{'fill=white,' if fill else ''}draw=ink] ({cx:.1f},{cy:.1f}) ellipse "
+    def ellipse(self, cx, cy, rx, ry, fill, stroke=diagrams.INK, alpha=1.0):
+        options = [f"fill={_color(fill)}" if fill else "", f"fill opacity={alpha}" if fill and alpha < 1 else "",
+                   f"draw={_color(stroke)}"]
+        self.parts.append(f"\\path[{','.join(filter(None, options))}] ({cx:.1f},{cy:.1f}) ellipse "
                           f"[x radius={rx:.1f}, y radius={ry:.1f}];")
 
-    def line(self, x1, y1, x2, y2):
-        self.parts.append(f"\\draw[ink] ({x1:.1f},{y1:.1f}) -- ({x2:.1f},{y2:.1f});")
+    def line(self, x1, y1, x2, y2, stroke=diagrams.INK):
+        self.parts.append(f"\\draw[draw={_color(stroke)}] ({x1:.1f},{y1:.1f}) -- ({x2:.1f},{y2:.1f});")
 
-    def text(self, x, y, line):
-        self.parts.append(f"\\node[ink,anchor=base,inner sep=0pt] at ({x:.1f},{y:.1f}) {{{_tex(line)}}};")
+    def text(self, x, y, line, color=diagrams.INK):
+        self.parts.append(f"\\node[text={_color(color)},anchor=base,inner sep=0pt] at ({x:.1f},{y:.1f}) {{{_tex(line)}}};")
 
 
 def diagram(d: Diagram, width: float = 450) -> str:

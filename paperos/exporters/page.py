@@ -11,9 +11,10 @@ from typing import Optional
 from paperos.exporters import chart, diagram, math, text, tikz
 from paperos.exporters.browser import write_pdf
 from paperos.exporters.errors import ExportError
+from paperos.exporters.fonts import CSS
 from paperos.latex import to_mathml
 from paperos.layout import layout
-from paperos.model import Chart, Diagram, Document, Table, Text
+from paperos.model import Block, Chart, Diagram, Document, Table, Text
 
 
 def _rows(page: Document) -> list:
@@ -156,8 +157,21 @@ def _html_text(t: Text) -> str:
     out = []
     for kind, blocks in groupby(t.blocks, lambda b: b.kind):
         tag = {"heading": "h1", "paragraph": "p"}.get(kind, "li")
-        items = "".join(f"<{tag}>{escape(b.text)}</{tag}>" for b in blocks)
+        items = "".join(f"<{tag}>{_html_runs(b)}</{tag}>" for b in blocks)
         out.append({"bullet": f"<ul>{items}</ul>", "number": f"<ol>{items}</ol>"}.get(kind, items))
+    return "".join(out)
+
+
+def _html_runs(block: Block) -> str:
+    out = []
+    for r in block.pieces():
+        html = escape(r.text)
+        for on, tag in ((r.bold, "b"), (r.italic, "i"), (r.underline, "u")):
+            if on:
+                html = f"<{tag}>{html}</{tag}>"
+        style = ";".join(filter(None, [f"color:{r.color}" if r.color else "", f"font-family:{CSS[r.font]}" if r.font else "",
+                                       f"font-size:{r.size}pt" if r.size else ""]))
+        out.append(f'<span style="{style}">{html}</span>' if style else html)
     return "".join(out)
 
 
@@ -231,9 +245,25 @@ def _md_text(t: Text) -> str:
     out = []
     for kind, blocks in groupby(t.blocks, lambda b: b.kind):
         mark = {"heading": "# ", "bullet": "- ", "number": "1. "}.get(kind, "")
-        lines = [(f"{i}. " if kind == "number" else mark) + _md(b.text) for i, b in enumerate(blocks, 1)]
+        lines = [(f"{i}. " if kind == "number" else mark) + _md_runs(b) for i, b in enumerate(blocks, 1)]
         out.append(("\n" if kind in ("bullet", "number") else "\n\n").join(lines))
     return "\n\n".join(out)
+
+
+def _md_runs(block: Block) -> str:
+    """Bold and italic survive in Markdown; colours, fonts and sizes do not."""
+    if not block.runs:
+        return _md(block.text)
+    out = []
+    for r in block.pieces():
+        core = re.sub(r"([\\`*_\[\]<$|~])", r"\\\1", " ".join(r.text.split()))
+        mark = ("**" if r.bold else "") + ("*" if r.italic else "")
+        if mark and core:
+            core = f"{mark}{core}{mark[::-1]}"
+        lead, tail = (" " if r.text[:1].isspace() else ""), (" " if r.text[-1:].isspace() and r.text.strip() else "")
+        out.append(lead + core + tail)
+    text = re.sub(r" {2,}", " ", "".join(out)).strip()
+    return re.sub(r"^(#+|[-+>]|\d+(?=[.)]\s))", lambda m: m[1] + "\\" if m[1].isdigit() else "\\" + m[1], text)
 
 
 def _md_table(rows: list[list]) -> str:

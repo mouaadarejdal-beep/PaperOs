@@ -64,3 +64,9 @@ PDFs of mixed pages, and of equations with matrices, are made by the Edge or Chr
 The browser tests use Microsoft Edge. Tests that need Word, PowerPoint, Excel or LaTeX are skipped when the program is missing.
 
 Files in `samples/` whose name starts with `generated-` were drawn by `scripts/make_samples.py` in a handwriting font. The others are real photos and screenshots. How the code is organised is described in `docs/plan.md`.
+
+## Editing the result
+
+Text opens in a small word processor: font, size, bold, italic, underline, colour, headings and lists. Diagrams open on a whiteboard: drag shapes to move them, drag the corner handle to resize, drag the round handle to another shape to draw an arrow, double-click to write, and pick fill and line colours. Ctrl+Z and Ctrl+Y undo and redo. Word, PDF, LaTeX, SVG and draw.io keep these styles; Markdown keeps bold and italic only, TXT is plain.
+
+The editors use [Quill](https://github.com/slab/quill) and [JointJS](https://github.com/clientIO/joint), copied into `paperos/static/vendor` (see the README there), so there is no build step and nothing is fetched from the internet.

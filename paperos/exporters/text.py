@@ -1,7 +1,8 @@
 """Text -> Word, TXT."""
 from pathlib import Path
 
-from paperos.model import Text
+from paperos.exporters.fonts import FAMILIES
+from paperos.model import Block, Text
 
 _STYLES = {"heading": "Heading 1", "paragraph": "Normal", "bullet": "List Bullet", "number": "List Number"}
 
@@ -17,7 +18,8 @@ def to_docx(text: Text, path: Path) -> None:
 def add_to(doc, text: Text) -> None:
     last, numbering = None, None
     for block in text.blocks:
-        paragraph = doc.add_paragraph(block.text, style=_STYLES[block.kind])
+        paragraph = doc.add_paragraph(style=_STYLES[block.kind])
+        _add_runs(paragraph, block)
         if block.kind == "number":
             if last != "number":
                 numbering = _new_numbering(doc)
@@ -25,6 +27,22 @@ def add_to(doc, text: Text) -> None:
             properties.get_or_add_ilvl().val = 0
             properties.get_or_add_numId().val = numbering
         last = block.kind
+
+
+def _add_runs(paragraph, block: Block) -> None:
+    from docx.shared import Pt, RGBColor
+
+    for piece in block.pieces():
+        run = paragraph.add_run(piece.text)
+        run.bold = piece.bold or None
+        run.italic = piece.italic or None
+        run.underline = piece.underline or None
+        if piece.color:
+            run.font.color.rgb = RGBColor.from_string(piece.color[1:].upper())
+        if piece.font:
+            run.font.name = FAMILIES[piece.font]
+        if piece.size:
+            run.font.size = Pt(piece.size)
 
 
 def _new_numbering(doc) -> int:
