@@ -35,7 +35,7 @@ def layout(parts: list[Document]) -> list[Row]:
         end += 1
         while k < end:  # grow the row until none of its parts has a neighbour further on
             j = end
-            while j < len(parts) and _free(parts[j]) and _free(parts[k]):
+            while j < len(parts) and parts[j].page == parts[i].page and _free(parts[j]) and _free(parts[k]):
                 if _side_by_side(parts[k], parts[j]):
                     end = j + 1
                 j += 1

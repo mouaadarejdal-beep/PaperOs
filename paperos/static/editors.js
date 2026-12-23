@@ -322,9 +322,9 @@ function code(doc, box, changed) {
 const NAMES = { table: "Table", diagram: "Diagram", math: "Equations", chart: "Chart", text: "Text", code: "Code", image: "Photo" };
 const KEEP = [["reading", "Keep the reading"], ["photo", "Keep the photo"], ["both", "Keep both"]];
 
-// Cuts one region out of the photo shown next to the result.
-function cutOut({ x, y, w, h }) {
-  const photo = document.querySelector("#photo"), pad = 0.02;
+// Cuts one region out of the photo shown next to the result (the page-th one when there are several).
+function cutOut({ x, y, w, h }, page = 0) {
+  const photo = document.querySelectorAll("#work figure img")[page] || document.querySelector("#photo"), pad = 0.02;
   const left = Math.max(0, x - pad), top = Math.max(0, y - pad);
   const width = Math.min(1, x + w + pad) - left, height = Math.min(1, y + h + pad) - top;
   const canvas = make("canvas", { width: Math.ceil(width * photo.naturalWidth), height: Math.ceil(height * photo.naturalHeight) });
@@ -347,7 +347,7 @@ function mixed(doc, box, changed, partDownloads) {
     const keep = part.type !== "image" && (part.box || part.picture) ? [choice(KEEP, part.show, (value) => {
       part.show = value;
       part.note = ""; // the user has compared them and decided
-      if (value !== "reading") part.picture ||= cutOut(part.box);
+      if (value !== "reading") part.picture ||= cutOut(part.box, part.page);
       showKept();
       changed();
     })] : [];
@@ -374,7 +374,8 @@ function mixed(doc, box, changed, partDownloads) {
   function arrange() {
     box.replaceChildren(...doc.parts.map((part, i) => {
       const { section, title } = sections.find((s) => s.part === part);
-      title.textContent = `${i + 1}. ${NAMES[part.type]}`;
+      const photos = new Set(doc.parts.map((p) => p.page || 0)).size;
+      title.textContent = `${i + 1}. ${NAMES[part.type]}${photos > 1 ? ` \u00b7 photo ${(part.page || 0) + 1}` : ""}`;
       return section;
     }));
   }

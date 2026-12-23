@@ -295,3 +295,5 @@ figure img { display: block; max-width: 100%; max-height: calc(100vh - 120px); m
   color: #2547b8; background: #f6f7f9; padding: 10px 12px; height: auto; }
 button.overleaf { border-color: #138a36; color: #138a36; font-weight: 600; }
 button.overleaf::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 50%; background: #138a36; }
+figure.several { display: grid; gap: 12px; max-height: calc(100vh - 120px); overflow-y: auto; }
+figure.several img { max-height: none; }

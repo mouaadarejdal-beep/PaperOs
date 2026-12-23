@@ -12,6 +12,37 @@ from paperos.scan import scan
 _TURNS = [None, Image.Transpose.ROTATE_90, Image.Transpose.ROTATE_180, Image.Transpose.ROTATE_270]
 
 
+MAX_PHOTOS = 10
+
+
+def read_photos(sources: list, kind: Optional[str] = None) -> tuple[list[Image.Image], Document]:
+    """Several photos, one document: the parts of every photo, photo after photo. A photo that cannot be read is
+    reported and the others are kept."""
+    if len(sources) == 1:
+        image, document = read_photo(sources[0], kind)
+        return [image], document
+    if len(sources) > MAX_PHOTOS:
+        raise ReaderError(f"PaperOS reads up to {MAX_PHOTOS} photos at once.")
+    images, parts, warnings, problem = [], [], [], None
+    for number, source in enumerate(sources, 1):  # one after the other: the free Gemini tier allows few requests a minute
+        try:
+            image, document = read_photo(source, kind)
+        except ReaderError as e:
+            problem = e
+            warnings.append(f"Photo {number} could not be read: {e}")
+            continue
+        page = len(images)
+        images.append(image)
+        warnings += [f"Photo {number}: {w}" for w in document.warnings]
+        if document.type == "mixed":
+            parts += [p.model_copy(update={"page": page}) for p in document.parts]
+        else:
+            parts.append(document.model_copy(update={"warnings": [], "page": page}))
+    if not parts:
+        raise problem or ReaderError("None of the photos could be read.")
+    return images, Document(type="mixed", parts=parts, warnings=warnings)
+
+
 def upright(image: Image.Image, turns: int) -> Image.Image:
     """Turn the image counter-clockwise by a number of quarter turns."""
     return image.transpose(_TURNS[turns % 4]) if turns % 4 else image

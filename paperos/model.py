@@ -240,6 +240,7 @@ class Document(BaseModel):
     show: Literal["reading", "photo", "both"] = Field("reading", description="What exports and the review page contain")
     note: Str = Field("", description="Warning printed with the picture")
     beside: bool = Field(True, description="Off once the user moved the part: it no longer sits next to others")
+    page: int = Field(0, ge=0, le=99, description="The photo this part comes from, when several photos make one document")
 
     @field_validator("parts")
     @classmethod
