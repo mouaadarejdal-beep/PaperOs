@@ -76,7 +76,55 @@ function showDocument(formats, partFormats) {
   editors[doc.type](doc, $("#review"), showDoubts,
     (part, number) => downloads(partFormats[part.type], () => part, () => `-part${number()}`));
   showDoubts();
-  $("#exports").replaceChildren(doc.type === "mixed" ? "Download the whole page as" : "Download as", ...downloads(formats, () => doc));
+  const overleaf = formats.some((f) => f.id === "tex") ? [openInOverleaf(() => doc)] : [];
+  $("#exports").replaceChildren(doc.type === "mixed" ? "Download the whole page as" : "Download as", ...downloads(formats, () => doc),
+    ...overleaf);
+}
+
+// Overleaf opens a project from a form posted to it; the LaTeX file (or the .zip with its photos) goes as a data URL.
+// Nothing is sent until the user clicks, and then only to Overleaf.
+function openInOverleaf(getDocument) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "overleaf";
+  button.dataset.format = "overleaf";
+  button.textContent = "Open in Overleaf";
+  button.title = "Sends the LaTeX file to overleaf.com and opens it there as a new project";
+  button.onclick = async () => {
+    document.activeElement?.blur();
+    showError();
+    button.disabled = true;
+    try {
+      const answer = await ask("/api/export/tex", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(getDocument()),
+      });
+      const zip = /\.zip"/.test(answer.headers.get("Content-Disposition")); // a page with photos
+      const blob = await answer.blob();
+      const data = await new Promise((done, fail) => {
+        const reader = new FileReader();
+        reader.onload = () => done(reader.result.split(",")[1]);
+        reader.onerror = fail;
+        reader.readAsDataURL(blob);
+      });
+      const fields = zip
+        ? { snip_uri: `data:application/zip;base64,${data}`, main_document: "page.tex" }
+        : { snip_uri: `data:application/x-tex;base64,${data}`, snip_name: "main.tex" };
+      const form = Object.assign(document.createElement("form"), {
+        method: "post", action: "https://www.overleaf.com/docs", target: "_blank", hidden: true,
+      });
+      for (const [name, value] of Object.entries(fields)) {
+        form.append(Object.assign(document.createElement("input"), { type: "hidden", name, value }));
+      }
+      document.body.append(form);
+      form.submit();
+      form.remove();
+    } catch (error) {
+      showError(error.message);
+    } finally {
+      button.disabled = false;
+    }
+  };
+  return button;
 }
 
 function showDoubts() {
