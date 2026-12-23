@@ -1,13 +1,46 @@
 """Photo in, upright image and middle JSON out. Shared by the CLI and the web app."""
+import os
 from typing import Optional
 
 from PIL import Image
 
-from paperos.cleanup import DETAIL_SIDE, clean_image, find_tilt, straighten
+from paperos.cleanup import DETAIL_SIDE, clean_image, find_tilt, load, straighten, whiteboard
 from paperos.model import Document
 from paperos.reader import ReaderError, get_reader
+from paperos.scan import scan
 
 _TURNS = [None, Image.Transpose.ROTATE_90, Image.Transpose.ROTATE_180, Image.Transpose.ROTATE_270]
+
+
+MAX_PHOTOS = 10
+
+
+def read_photos(sources: list, kind: Optional[str] = None) -> tuple[list[Image.Image], Document]:
+    """Several photos, one document: the parts of every photo, photo after photo. A photo that cannot be read is
+    reported and the others are kept."""
+    if len(sources) == 1:
+        image, document = read_photo(sources[0], kind)
+        return [image], document
+    if len(sources) > MAX_PHOTOS:
+        raise ReaderError(f"PaperOS reads up to {MAX_PHOTOS} photos at once.")
+    images, parts, warnings, problem = [], [], [], None
+    for number, source in enumerate(sources, 1):  # one after the other: the free Gemini tier allows few requests a minute
+        try:
+            image, document = read_photo(source, kind)
+        except ReaderError as e:
+            problem = e
+            warnings.append(f"Photo {number} could not be read: {e}")
+            continue
+        page = len(images)
+        images.append(image)
+        warnings += [f"Photo {number}: {w}" for w in document.warnings]
+        if document.type == "mixed":
+            parts += [p.model_copy(update={"page": page}) for p in document.parts]
+        else:
+            parts.append(document.model_copy(update={"warnings": [], "page": page}))
+    if not parts:
+        raise problem or ReaderError("None of the photos could be read.")
+    return images, Document(type="mixed", parts=parts, warnings=warnings)
 
 
 def upright(image: Image.Image, turns: int) -> Image.Image:
@@ -17,14 +50,22 @@ def upright(image: Image.Image, turns: int) -> Image.Image:
 
 def read_photo(source, kind: Optional[str] = None) -> tuple[Image.Image, Document]:
     reader = get_reader()
+    photo = load(source)
+    # The first look sees the whole photo: around a whiteboard there is a frame and a wall, around paper a desk.
+    # Cutting out the sheet never turns it, so the turns found here still apply.
+    look = reader.look(clean_image(photo))
+    source = photo if os.environ.get("PAPEROS_SCAN") == "0" else scan(photo)  # the sheet alone, seen from above, flattened when UVDoc is installed
     image = clean_image(source)
-    look = reader.look(image)
     image = upright(image, look.turns)
+    if look.whiteboard:
+        image = whiteboard(image)
     tilt = find_tilt(image)
     image = straighten(image, tilt)
     kind = kind or look.type
     if kind == "mixed":
         detail = straighten(upright(clean_image(source, DETAIL_SIDE), look.turns), tilt)  # the same view, sharper
+        if look.whiteboard:
+            detail = whiteboard(detail)
         document = reader.read(image, kind, detail)
     else:
         document = reader.read(image, kind)

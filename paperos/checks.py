@@ -5,14 +5,16 @@ A model's own confidence is not enough: it reports 1.0 on digits it got wrong.
 import math
 import re
 from concurrent.futures import ThreadPoolExecutor
+from difflib import SequenceMatcher
 from typing import Optional
 
 from PIL import Image
 
 from paperos.latex import canonical
-from paperos.model import Chart, Diagram, Document, Look, Math, Node, Table, Text
+from paperos.model import LANGUAGES, Chart, Code, Diagram, Document, Look, Math, Node, Table, Text
 from paperos.reader import Reader, ReaderError
 from paperos.regions import combine, keep_photos
+from paperos.syntax import describe, find_problem
 from paperos.values import parse_value
 
 DOUBTFUL = 0.5
@@ -73,6 +75,8 @@ class CheckedReader:
             if wrong:
                 _flag(part.table, wrong)
                 part.warnings.append("Some numbers do not add up to their total. Check the highlighted cells.")
+            if part.code:
+                check_code(part)
         for part in best.parts:  # the page shows its warnings in one place
             best.warnings += [w for w in part.warnings if w not in best.warnings]
             part.warnings = []
@@ -94,10 +98,13 @@ def _compare(best: Document, other: Document) -> Document:
         _compare_charts(best, other.chart)
     elif best.text and other.text:
         _compare_texts(best, other.text)
+    elif best.code and other.code:
+        _compare_code(best, other.code)
     return best
 
 
-_PLURAL = {"table": "tables", "diagram": "diagrams", "chart": "charts", "math": "equations", "text": "paragraphs"}
+_PLURAL = {"table": "tables", "diagram": "diagrams", "chart": "charts", "math": "equations", "text": "paragraphs",
+           "code": "programs"}
 
 
 def _compare_pages(page: Document, other: Document) -> None:
@@ -118,7 +125,7 @@ def _compare_pages(page: Document, other: Document) -> None:
         _compare_texts(p, Text(blocks=blocks))
     if bool(of(page, "text")) != bool(blocks):
         differ("text")
-    for kind in ("table", "diagram", "chart"):
+    for kind in ("table", "diagram", "chart", "code"):
         mine, theirs = of(page, kind), of(other, kind)
         for a, b in zip(mine, theirs):
             page.parts[next(i for i, p in enumerate(page.parts) if p is a)] = _compare(a, b)
@@ -161,6 +168,34 @@ def _compare_texts(doc: Document, other: Text) -> None:
     for b in doc.text.blocks:
         if _same(b.text) not in seen and str(_same(b.text)) not in everything:
             b.confidence = DOUBTFUL
+
+
+def _code_line(text: str) -> tuple[int, str]:
+    """Indentation counts (it is part of Python), spaces between words do not: handwriting rarely shows them clearly."""
+    text = text.expandtabs(4).rstrip()
+    return len(text) - len(text.lstrip()), re.sub(r"\s+", "", text)
+
+
+def _compare_code(doc: Document, other: Code) -> None:
+    """Lines of `doc` that the other read does not have, in the same order, are highlighted."""
+    mine, theirs = [_code_line(x.text) for x in doc.code.lines], [_code_line(x.text) for x in other.lines]
+    agreed = set()
+    for block in SequenceMatcher(None, mine, theirs, autojunk=False).get_matching_blocks():
+        agreed.update(range(block.a, block.a + block.size))
+    for i, line in enumerate(doc.code.lines):
+        if i not in agreed and line.text.strip():
+            line.confidence = DOUBTFUL
+    if doc.code.language != other.language:
+        names = " or ".join(LANGUAGES[x][0] for x in (doc.code.language, other.language))
+        doc.warnings.append(f"The two reads disagree on the language ({names}). Check it above the code.")
+
+
+def check_code(part: Document) -> None:
+    """Highlight the first line that cannot be right as written. It is never fixed: the mistake may be on the paper."""
+    problem = find_problem(part.code)
+    if problem and 1 <= problem.line <= len(part.code.lines):
+        part.code.lines[problem.line - 1].confidence = min(part.code.lines[problem.line - 1].confidence, DOUBTFUL)
+        part.warnings.append(describe(problem))
 
 
 def _mark_equations(mine: Math, others: list) -> None:

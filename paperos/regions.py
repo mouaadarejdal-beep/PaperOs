@@ -12,7 +12,7 @@ from paperos.model import UNSURE_BELOW, Box, Diagram, Document, Text
 from paperos.reader import ReaderError
 
 MAX_ZOOMS = 6  # regions read again per page: each one is a request to Gemini
-DRAWN = ("table", "chart", "diagram")
+DRAWN = ("table", "chart", "diagram", "code")  # read again from close by; code last, it is the easiest to read
 NOT_READ = "PaperOS could not read this part, so the photo is kept."
 SKETCH = "Sketch kept as a photo."
 NOT_SURE = "PaperOS is not sure it read this part correctly. Compare it with the photo."
@@ -191,4 +191,6 @@ def _doubtful(p: Document) -> float:
         items = [*p.diagram.nodes, *p.diagram.edges]
     elif p.chart:
         items = [point for s in p.chart.series for point in s.points]
+    elif p.code:
+        items = [line for line in p.code.lines if line.text.strip()]
     return sum(i.confidence < UNSURE_BELOW for i in items) / len(items) if items else 0

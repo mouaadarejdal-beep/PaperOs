@@ -112,7 +112,7 @@ def test_type_and_orientation_of_samples(name):
     from paperos.cleanup import clean_image
     from paperos.reader import get_reader
     look = get_reader().look(clean_image(SAMPLES / name))
-    assert [look.type, look.turns] == TYPES[name]
+    assert [look.type, look.turns, look.whiteboard] == [*TYPES[name], name.startswith("whiteboard/")]
 
 
 @pytest.mark.live

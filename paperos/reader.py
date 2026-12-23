@@ -15,8 +15,8 @@ from PIL import Image, ImageDraw, ImageFont
 from pydantic import BaseModel, Field
 
 from paperos.latex import clean_latex
-from paperos.model import (Block, Box, Chart, Diagram, Document, Edge, Equation, Kind, Look, Math, Node, Point, Series, Table,
-                           Text)
+from paperos.model import (Block, Box, Chart, Code, CodeLine, Diagram, Document, Edge, Equation, Kind, Language, Look, Math, Node,
+                           Point, Series, Table, Text)
 
 # Each photo is read by two different models, so that both rarely make the same mistake.
 # When a model is busy, the other good one takes over, then both are tried again after a short wait.
@@ -43,12 +43,20 @@ type:
 - chart: bars or lines plotted on axes, showing data
 - table: rows and columns of cells
 - text: sentences, notes or lists
+- code: a computer program or pseudo-code, with indented lines, brackets or keywords such as def, for, if, return
 - mixed: at least two of the types above, each a real part of the page. For example notes with equations on their own lines,
-  a paragraph followed by a table, or a flowchart next to a bar chart.
+  a paragraph followed by a table, an explanation followed by a program, or a flowchart next to a bar chart.
 
 A title, a caption, names next to shapes, a printed page header or a few stray words do not make a page mixed.
 
 has_bars_on_axes: whether bars or a curve plotted on axes are drawn anywhere on the page, even small or without numbers.
+
+has_sentences_beside_code: whether the page has a program and also full sentences explaining it, outside the program
+(a title or comments inside the code do not count).
+
+whiteboard: whether the writing is marker on a whiteboard rather than ink on paper or a screen. Signs of a whiteboard:
+a large glossy white surface, often in a metal frame on a wall, with bright reflections, coloured markers, thick strokes,
+no ruled lines, and faint marks of erased writing.
 """
 
 
@@ -56,6 +64,8 @@ class _LookAnswer(BaseModel):
     upright: Literal["A", "B", "C", "D"]
     type: Kind
     has_bars_on_axes: bool  # after the type: asked first, it makes models call everything mixed
+    has_sentences_beside_code: bool = False
+    whiteboard: bool = False
 
 
 _COPY = "You transcribe a photo of paper into JSON. Copy what is there; never correct, complete or compute.\n"
@@ -96,6 +106,34 @@ class _ChartAnswer(BaseModel):
     y_label: str
     categories: list[str] = Field(description="Labels along the horizontal axis, from left to right")
     series: list[_Line]
+
+
+class _CodeAnswer(BaseModel):
+    language: Language = Field(description="Judged from the syntax; other for pseudo-code or when unsure")
+    lines: list[str] = Field(description="Every line from top to bottom, with its indentation as spaces, blank lines included")
+
+
+def _to_code(answer: _CodeAnswer, image: Image.Image) -> Code:
+    lines = [line.expandtabs(4).rstrip() for line in answer.lines]
+    while lines and not lines[-1]:
+        lines.pop()
+    while lines and not lines[0]:
+        lines.pop(0)
+    return Code(language=answer.language, lines=[CodeLine(text=line) for line in _single_spaced(lines)])
+
+
+def _single_spaced(lines: list[str]) -> list[str]:
+    """Code written on every other line of the paper is read with a blank line after each line: take those out.
+    A wider gap was a real blank line."""
+    written = [i for i, line in enumerate(lines) if line]
+    if len(written) < 3 or any(b - a == 1 for a, b in zip(written, written[1:])):
+        return lines
+    out = []
+    for a, b in zip(written, written[1:]):
+        out.append(lines[a])
+        if b - a > 2:
+            out.append("")
+    return out + [lines[written[-1]]]
 
 
 class _Piece(BaseModel):
@@ -178,11 +216,24 @@ Transcribe all the writing on the page in reading order, word for word, in its o
 - Leave out the bullet sign or the number itself. Put lines that continue the same sentence in one paragraph.
 - Skip words that are crossed out, and writing that shows through from the back of the page.
 """, _TextAnswer, _to_text),
+    "code": (_COPY + """
+Transcribe the program on the page line by line, character for character.
+- Never fix anything. Code on paper is often written by students and has mistakes: a missing : after def, if or for,
+  a missing bracket or semicolon, a misspelled name, wrong logic. Copy each mistake exactly: the writer must see their
+  own code. Before writing a line, look at its last character on the photo and write that one, not the one expected.
+- Keep the indentation: count how far each line starts to the right of the leftmost line, and use 4 spaces per level.
+  Lines inside a block written by hand are often indented a little unevenly: use the level the writer clearly meant.
+- Keep blank lines between blocks. A blank line is an empty row left on purpose, wider than the usual gap between lines:
+  code written on every other line of ruled paper has no blank lines.
+- Leave out line numbers written in the margin and words that are crossed out.
+- Copy quotes, brackets and operators as written: == is not =, and ( is not {.
+- Similar characters: 0 and O, 1 and l and I, 5 and S, : and ;. Choose the one that makes sense in this language.
+""", _CodeAnswer, _to_code),
 }
 
 
 class _Found(BaseModel):
-    type: Literal["text", "math", "diagram", "chart", "table", "image"]
+    type: Literal["text", "math", "diagram", "chart", "table", "code", "image"]
     label: str = Field(description="What it is, in a few words")
     box_2d: list[int]
 
@@ -200,6 +251,7 @@ type:
 - diagram: shapes joined by lines or arrows, or a Venn diagram
 - chart: bars or lines on axes
 - table: rows and columns of cells
+- code: a computer program or pseudo-code
 - image: any other drawing, such as a circuit, a physics or geometry sketch or a doodle
 Separate drawings are separate regions. Ignore what is printed on the notebook: ruled lines, logos, date and memo lines.
 """
@@ -208,7 +260,7 @@ Separate drawings are separate regions. Ignore what is printed on the notebook: 
 class _Part(BaseModel):
     """Only the field named by `type` is filled, none for an image."""
     region: Optional[int] = Field(None, description="Number of the region in the list above, null if it is in none of them")
-    type: Literal["text", "math", "diagram", "chart", "table", "image"]
+    type: Literal["text", "math", "diagram", "chart", "table", "code", "image"]
     box_2d: list[int] = Field(description="[ymin, xmin, ymax, xmax] around the whole region, 0 to 1000")
     color: Optional[str] = Field(None, description="Colour of the ink in one word, such as blue or red")
     text: Optional[_TextAnswer] = None
@@ -216,6 +268,7 @@ class _Part(BaseModel):
     diagram: Optional[_DiagramAnswer] = None
     chart: Optional[_ChartAnswer] = None
     table: Optional[Table] = None
+    code: Optional[_CodeAnswer] = None
 
 
 class _MixedAnswer(BaseModel):
@@ -272,7 +325,7 @@ This photo is one region cut out of a larger page. Ignore anything that is cut o
 {_NO_SCALE}
 """
 _RULES = "\n".join(f"## {kind}\n{PROMPTS[kind][0].removeprefix(_COPY).strip()}\n"
-                   for kind in ("text", "math", "diagram", "chart", "table"))
+                   for kind in ("text", "math", "diagram", "chart", "table", "code"))
 PROMPTS["mixed"] = (_COPY + f"""
 This page mixes several kinds of content. Split it into regions, the parts, in reading order, and transcribe every one.
 Give each part its type and fill only the field with the same name. box_2d goes around everything that belongs to the part,
@@ -282,6 +335,7 @@ with its labels, and the boxes of two parts overlap as little as possible.
 - math: equations on their own line, also when a frame is drawn around them. A short formula inside a sentence stays in the text.
 - A frame, an underline or a bracket around writing is decoration, not a diagram. A label next to a frame is text.
 - diagram: only shapes joined by lines or arrows, and Venn diagrams. Bars or lines on axes are a chart, never a diagram.
+- code: a program or pseudo-code. It is one part from its first line to its last, blank lines included, never text.
 - image: any other drawing, such as a circuit, a physics or geometry sketch, a map or a doodle. Give its box and nothing else.
 - Separate drawings are separate parts, also when they are next to each other.
 {_NO_SCALE}
@@ -355,7 +409,9 @@ class GeminiReader:
         answer = self._ask(_four_turns(image), LOOK_PROMPT, _LookAnswer)
         # A page with a chart and a diagram is sometimes called a diagram, which would lose the chart.
         mixed = answer.type == "diagram" and answer.has_bars_on_axes
-        return Look(type="mixed" if mixed else answer.type, turns="ABCD".index(answer.upright))
+        # Notes that explain a program are sometimes called code, which would turn the sentences into code.
+        mixed = mixed or (answer.type == "code" and answer.has_sentences_beside_code)
+        return Look(type="mixed" if mixed else answer.type, turns="ABCD".index(answer.upright), whiteboard=answer.whiteboard)
 
     def find(self, image: Image.Image) -> list[Document]:
         """The regions of a mixed page, without their content."""

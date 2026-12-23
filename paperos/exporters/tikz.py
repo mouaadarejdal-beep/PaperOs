@@ -34,6 +34,10 @@ _PREAMBLE = r"""\documentclass[11pt]{article}
 \usepackage{graphicx}
 \usepackage{tikz,pgfplots}
 \pgfplotsset{compat=1.16}
+\usepackage{listings,xcolor}
+\lstset{basicstyle=\ttfamily\small, columns=fullflexible, keepspaces=true, breaklines=true, showstringspaces=false,
+  keywordstyle=\color{blue!70!black}\bfseries, commentstyle=\color{green!45!black}\itshape, stringstyle=\color{red!60!black},
+  frame=single, rulecolor=\color{black!20}, backgroundcolor=\color{black!3}}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{6pt}
 \begin{document}

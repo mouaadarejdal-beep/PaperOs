@@ -8,7 +8,7 @@ from itertools import groupby
 from pathlib import Path
 from typing import Optional
 
-from paperos.exporters import chart, diagram, math, text, tikz
+from paperos.exporters import chart, code, diagram, math, text, tikz
 from paperos.exporters.browser import write_pdf
 from paperos.exporters.errors import ExportError
 from paperos.exporters.fonts import CSS
@@ -104,6 +104,7 @@ def _fill(box, parts: list, width: float) -> None:
             "table": lambda t: _word_table(box, t),
             "diagram": drawing,
             "chart": lambda c: picture(chart.picture(c, "png"), 6),
+            "code": lambda c: code.add_to(box, c),
             "photo": photo,
         })
 
@@ -133,6 +134,7 @@ def to_pdf(page: Document, path: Path) -> None:
             "table": _html_table,
             "diagram": lambda d: f"<figure>{diagram.svg_text(d)}</figure>",
             "chart": lambda c: f"<figure>{chart.to_svg_text(c)}</figure>",
+            "code": code.html,
             "photo": lambda data, p: _html_photo(data, p, share),
         }))
 
@@ -201,6 +203,7 @@ def to_tex(page: Document, path: Path) -> Optional[Path]:
             "table": tikz.table,
             "diagram": lambda d: tikz.diagram(d, 450 * share * 0.95),
             "chart": tikz.chart,
+            "code": code.latex,
             "photo": lambda data, p: photo(data, p, share),
         }))
 
@@ -230,6 +233,7 @@ def to_md(page: Document, path: Path) -> None:
         "table": lambda t: _md_table(t.grid()),
         "diagram": _mermaid,
         "chart": _md_chart,
+        "code": code.markdown,
         "photo": photo,
     }
     pieces = [piece for i, p in enumerate(page.parts, 1) if not p.is_empty() for piece in _render(i, p, convert)]

@@ -259,12 +259,72 @@ function text(doc, box, changed) {
   });
 }
 
-const NAMES = { table: "Table", diagram: "Diagram", math: "Equations", chart: "Chart", text: "Text", image: "Photo" };
+// ---------------------------------------------------------------- code: a code editor (vendor/codemirror)
+const LANGUAGES = [["python", "Python"], ["java", "Java"], ["c", "C"], ["cpp", "C++"], ["csharp", "C#"], ["javascript", "JavaScript"],
+  ["typescript", "TypeScript"], ["html", "HTML"], ["css", "CSS"], ["sql", "SQL"], ["php", "PHP"], ["ruby", "Ruby"], ["go", "Go"],
+  ["rust", "Rust"], ["kotlin", "Kotlin"], ["swift", "Swift"], ["r", "R"], ["matlab", "MATLAB"], ["bash", "Shell"],
+  ["pascal", "Pascal"], ["other", "Other or pseudo-code"]];
+const MODES = { python: "python", java: "text/x-java", c: "text/x-csrc", cpp: "text/x-c++src", csharp: "text/x-csharp",
+  javascript: "javascript", typescript: "application/typescript", html: "htmlmixed", css: "css", sql: "text/x-sql",
+  php: "text/x-php", ruby: "ruby", go: "go", rust: "rust", kotlin: "text/x-kotlin", swift: "swift", r: "r", matlab: "octave",
+  bash: "shell", pascal: "pascal" };
+
+function code(doc, box, changed) {
+  const c = doc.code;
+  const area = make("div", { className: "coder" });
+  const status = make("p", { className: "hint status" });
+  box.append(make("div", { className: "fields" }, make("label", {}, "Language", choice(LANGUAGES, c.language, (value) => {
+    c.language = value;
+    editor.setOption("mode", MODES[value] ?? null);
+    changed();
+    check();
+  }))), area, status);
+  const editor = CodeMirror(area, {
+    value: c.lines.map((line) => line.text).join("\n"), mode: MODES[c.language] ?? null, lineNumbers: true,
+    indentUnit: 4, tabSize: 4, indentWithTabs: false, matchBrackets: true, viewportMargin: Infinity, spellcheck: false,
+    extraKeys: { Tab: (cm) => cm.execCommand(cm.somethingSelected() ? "indentMore" : "insertSoftTab"), "Shift-Tab": "indentLess" },
+  });
+  c.lines.forEach((line, i) => { if (line.confidence < UNSURE_BELOW) editor.addLineClass(i, "background", "unsure"); });
+  let marked = null, timer, turn = 0;
+  const check = () => { // tells the user where the code cannot be right; it is never run, and never changed
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const mine = ++turn;
+      const answer = await fetch("/api/check-code", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(c) }).then((r) => r.ok ? r.json() : null).catch(() => null);
+      if (mine !== turn || !answer) return;
+      if (marked !== null) editor.removeLineClass(marked, "wrap", "problem");
+      marked = answer.line ? answer.line - 1 : null;
+      if (marked !== null && marked < editor.lineCount()) editor.addLineClass(marked, "wrap", "problem");
+      status.classList.toggle("bad", !!answer.line);
+      status.textContent = answer.line ? `Line ${answer.line}: ${answer.message}`
+        : c.language === "other" ? "" : "No syntax problem found. PaperOS only reads the code, it never runs it.";
+    }, 300);
+  };
+  editor.on("change", (cm, change) => { // a line the user touched counts as checked
+    const last = change.from.line + Math.max(change.text.length, change.removed.length) - 1;
+    for (let i = change.from.line; i <= Math.min(last, cm.lineCount() - 1); i++) cm.removeLineClass(i, "background", "unsure");
+    const lines = [];
+    cm.eachLine((handle) => { // a callback that returns something stops eachLine
+      lines.push({ text: handle.text, confidence: /\bunsure\b/.test(handle.bgClass || "") ? 0.5 : 1 });
+    });
+    c.lines = lines;
+    changed();
+    check();
+  });
+  new ResizeObserver(() => { // drawn while hidden or detached, it measured nothing and showed no highlights
+    editor.refresh();
+    changed();
+  }).observe(area);
+  check();
+}
+
+const NAMES = { table: "Table", diagram: "Diagram", math: "Equations", chart: "Chart", text: "Text", code: "Code", image: "Photo" };
 const KEEP = [["reading", "Keep the reading"], ["photo", "Keep the photo"], ["both", "Keep both"]];
 
-// Cuts one region out of the photo shown next to the result.
-function cutOut({ x, y, w, h }) {
-  const photo = document.querySelector("#photo"), pad = 0.02;
+// Cuts one region out of the photo shown next to the result (the page-th one when there are several).
+function cutOut({ x, y, w, h }, page = 0) {
+  const photo = document.querySelectorAll("#work figure img")[page] || document.querySelector("#photo"), pad = 0.02;
   const left = Math.max(0, x - pad), top = Math.max(0, y - pad);
   const width = Math.min(1, x + w + pad) - left, height = Math.min(1, y + h + pad) - top;
   const canvas = make("canvas", { width: Math.ceil(width * photo.naturalWidth), height: Math.ceil(height * photo.naturalHeight) });
@@ -287,7 +347,7 @@ function mixed(doc, box, changed, partDownloads) {
     const keep = part.type !== "image" && (part.box || part.picture) ? [choice(KEEP, part.show, (value) => {
       part.show = value;
       part.note = ""; // the user has compared them and decided
-      if (value !== "reading") part.picture ||= cutOut(part.box);
+      if (value !== "reading") part.picture ||= cutOut(part.box, part.page);
       showKept();
       changed();
     })] : [];
@@ -314,11 +374,12 @@ function mixed(doc, box, changed, partDownloads) {
   function arrange() {
     box.replaceChildren(...doc.parts.map((part, i) => {
       const { section, title } = sections.find((s) => s.part === part);
-      title.textContent = `${i + 1}. ${NAMES[part.type]}`;
+      const photos = new Set(doc.parts.map((p) => p.page || 0)).size;
+      title.textContent = `${i + 1}. ${NAMES[part.type]}${photos > 1 ? ` \u00b7 photo ${(part.page || 0) + 1}` : ""}`;
       return section;
     }));
   }
   arrange();
 }
 
-export const editors = { table, diagram, math, chart, text, mixed };
+export const editors = { table, diagram, math, chart, text, code, mixed };

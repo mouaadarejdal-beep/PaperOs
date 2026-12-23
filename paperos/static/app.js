@@ -1,7 +1,7 @@
 import { editors } from "./editors.js";
 
 const $ = (selector) => document.querySelector(selector);
-const state = { file: null, doc: null, turn: 0 };
+const state = { files: [], doc: null, turn: 0 };
 
 function view(name) {
   document.body.dataset.view = name;
@@ -26,23 +26,30 @@ async function ask(url, options) {
   throw new Error(typeof body.detail === "string" ? body.detail : "Something went wrong. Try again.");
 }
 
-async function read(file, kind) {
+const MAX_PHOTOS = 10;
+
+// One photo, or several that become one document.
+async function read(files, kind) {
+  files = files.slice(0, MAX_PHOTOS);
   const turn = ++state.turn; // a newer photo makes older answers irrelevant
   const before = document.body.dataset.view === "work" ? "work" : "start";
   showError();
-  state.file = file;
+  state.files = files;
   URL.revokeObjectURL($("#busy-photo").src);
-  $("#busy-photo").src = URL.createObjectURL(file);
-  $("#busy-text").textContent = "Reading your page\u2026 a few seconds, up to half a minute for a mixed page.";
+  $("#busy-photo").src = URL.createObjectURL(files[0]);
+  $("#busy-text").textContent = files.length > 1
+    ? `Reading ${files.length} photos into one document\u2026 up to half a minute each.`
+    : "Reading your page\u2026 a few seconds, up to half a minute for a mixed page.";
   view("busy");
   const form = new FormData();
-  form.append("file", file);
+  for (const file of files) form.append(files.length > 1 ? "files" : "file", file);
   if (kind) form.append("kind", kind);
   try {
-    const { image, document: doc, formats, part_formats: partFormats } = await (await ask("/api/read", { method: "POST", body: form })).json();
+    const url = files.length > 1 ? "/api/read-many" : "/api/read";
+    const { images, document: doc, formats, part_formats: partFormats } = await (await ask(url, { method: "POST", body: form })).json();
     if (turn !== state.turn) return;
     state.doc = doc;
-    $("#photo").src = image;
+    showPhotos(images);
     showDocument(formats, partFormats);
     view("work");
   } catch (error) {
@@ -51,6 +58,25 @@ async function read(file, kind) {
     view(before);
     showError(error.message);
   }
+}
+
+// The cleaned photos next to the result; the first one is #photo. Data URLs cannot be opened directly, so a click opens a copy.
+function showPhotos(images) {
+  for (const extra of document.querySelectorAll("#work figure a.extra")) extra.remove();
+  $("#photo").src = images[0];
+  for (const [i, src] of images.slice(1).entries()) {
+    const img = Object.assign(document.createElement("img"), { src, alt: `Photo ${i + 2}, cleaned up` });
+    const link = Object.assign(document.createElement("a"), { className: "extra", href: "#", title: "Open full size" });
+    link.append(img);
+    $("#work figure").append(link);
+  }
+  for (const link of document.querySelectorAll("#work figure a")) {
+    link.onclick = (e) => {
+      e.preventDefault();
+      fetch(link.querySelector("img").src).then((r) => r.blob()).then((b) => open(URL.createObjectURL(b)));
+    };
+  }
+  $("#work figure").classList.toggle("several", images.length > 1);
 }
 
 function downloads(formats, getDocument, suffix = () => "") {
@@ -76,7 +102,55 @@ function showDocument(formats, partFormats) {
   editors[doc.type](doc, $("#review"), showDoubts,
     (part, number) => downloads(partFormats[part.type], () => part, () => `-part${number()}`));
   showDoubts();
-  $("#exports").replaceChildren(doc.type === "mixed" ? "Download the whole page as" : "Download as", ...downloads(formats, () => doc));
+  const overleaf = formats.some((f) => f.id === "tex") ? [openInOverleaf(() => doc)] : [];
+  $("#exports").replaceChildren(doc.type === "mixed" ? "Download the whole page as" : "Download as", ...downloads(formats, () => doc),
+    ...overleaf);
+}
+
+// Overleaf opens a project from a form posted to it; the LaTeX file (or the .zip with its photos) goes as a data URL.
+// Nothing is sent until the user clicks, and then only to Overleaf.
+function openInOverleaf(getDocument) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "overleaf";
+  button.dataset.format = "overleaf";
+  button.textContent = "Open in Overleaf";
+  button.title = "Sends the LaTeX file to overleaf.com and opens it there as a new project";
+  button.onclick = async () => {
+    document.activeElement?.blur();
+    showError();
+    button.disabled = true;
+    try {
+      const answer = await ask("/api/export/tex", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(getDocument()),
+      });
+      const zip = /\.zip"/.test(answer.headers.get("Content-Disposition")); // a page with photos
+      const blob = await answer.blob();
+      const data = await new Promise((done, fail) => {
+        const reader = new FileReader();
+        reader.onload = () => done(reader.result.split(",")[1]);
+        reader.onerror = fail;
+        reader.readAsDataURL(blob);
+      });
+      const fields = zip
+        ? { snip_uri: `data:application/zip;base64,${data}`, main_document: "page.tex" }
+        : { snip_uri: `data:application/x-tex;base64,${data}`, snip_name: "main.tex" };
+      const form = Object.assign(document.createElement("form"), {
+        method: "post", action: "https://www.overleaf.com/docs", target: "_blank", hidden: true,
+      });
+      for (const [name, value] of Object.entries(fields)) {
+        form.append(Object.assign(document.createElement("input"), { type: "hidden", name, value }));
+      }
+      document.body.append(form);
+      form.submit();
+      form.remove();
+    } catch (error) {
+      showError(error.message);
+    } finally {
+      button.disabled = false;
+    }
+  };
+  return button;
 }
 
 function showDoubts() {
@@ -97,7 +171,7 @@ async function save(doc, format, button, suffix) {
     const link = document.createElement("a");
     link.href = URL.createObjectURL(await answer.blob());
     const extension = answer.headers.get("Content-Disposition").match(/\.(\w+)"/)[1]; // LaTeX with photos is a zip
-    link.download = `${state.file.name.replace(/\.[^.]*$/, "")}${suffix}.${extension}`;
+    link.download = `${state.files[0].name.replace(/\.[^.]*$/, "")}${suffix}.${extension}`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
   } catch (error) {
@@ -115,10 +189,11 @@ function reset(to = "start") {
 }
 
 const input = $("input[type=file]");
+const images = (files) => [...files].filter((f) => f.type.startsWith("image/"));
 input.onchange = () => {
-  const [file] = input.files;
+  const files = images(input.files);
   input.value = ""; // so that the same file can be chosen again
-  if (file) read(file);
+  if (files.length) read(files);
 };
 const drop = $("#drop");
 addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
@@ -126,13 +201,14 @@ addEventListener("dragleave", (e) => { if (!e.relatedTarget) drop.classList.remo
 addEventListener("drop", (e) => {
   e.preventDefault();
   drop.classList.remove("over");
-  if (e.dataTransfer.files[0]) read(e.dataTransfer.files[0]);
+  const files = images(e.dataTransfer.files);
+  if (files.length) read(files);
 });
 addEventListener("paste", (e) => {
-  const file = [...e.clipboardData.files].find((f) => f.type.startsWith("image/"));
-  if (file) read(file);
+  const files = images(e.clipboardData.files);
+  if (files.length) read(files);
 });
-$("#kind").onchange = (e) => read(state.file, e.target.value);
+$("#kind").onchange = (e) => read(state.files, e.target.value);
 $("#again").onclick = () => reset("start");
 $("#home").onclick = () => reset("landing");
 for (const button of document.querySelectorAll(".go")) button.onclick = () => view("start");
@@ -140,7 +216,7 @@ if (location.hash === "#upload") view("start");
 
 // Landing page: the chips take turns, and sections fade in once they scroll into view.
 const SAYS = { text: "Notes become Word", table: "Tables become Excel", chart: "Charts become Excel and Python",
-  diagram: "Diagrams become draw.io", math: "Equations become LaTeX" };
+  diagram: "Diagrams become draw.io", math: "Equations become LaTeX", code: "Code becomes a .py file or a notebook" };
 const chips = [...document.querySelectorAll(".chips button")];
 let chip = 3, paused = false;
 function pick(i) {
@@ -156,8 +232,4 @@ const seen = new IntersectionObserver((entries) => entries.forEach((e) => {
   if (e.isIntersecting) { e.target.classList.add("in"); seen.unobserve(e.target); }
 }), { threshold: 0.15 });
 for (const el of document.querySelectorAll(".showcase, .formats, .cta")) { el.classList.add("reveal"); seen.observe(el); }
-$("#photo-link").onclick = (e) => { // data: links cannot be opened directly
-  e.preventDefault();
-  fetch($("#photo").src).then((r) => r.blob()).then((b) => open(URL.createObjectURL(b)));
-};
 $("#photo-link").href = "#";

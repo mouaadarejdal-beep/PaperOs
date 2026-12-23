@@ -10,13 +10,18 @@ MAX_SIDE = 2048
 DETAIL_SIDE = 4096  # for zooming in on one region
 
 
-def clean_image(source: Union[str, Path, Image.Image], max_side: int = MAX_SIDE) -> Image.Image:
+def load(source: Union[str, Path, Image.Image]) -> Image.Image:
+    """The photo as RGB, turned as the camera says, transparent parts white."""
     image = source if isinstance(source, Image.Image) else Image.open(source)
     image = ImageOps.exif_transpose(image)
     if image.mode in ("RGBA", "LA", "P"):
         image = image.convert("RGBA")
         image = Image.alpha_composite(Image.new("RGBA", image.size, "white"), image)
-    image = image.convert("RGB")
+    return image.convert("RGB")
+
+
+def clean_image(source: Union[str, Path, Image.Image], max_side: int = MAX_SIDE) -> Image.Image:
+    image = load(source)
     image.thumbnail((max_side, max_side), Image.LANCZOS)
     return _even_light(image)
 
@@ -61,3 +66,25 @@ def _even_light(image: Image.Image) -> Image.Image:
     paper = cv2.resize(paper, (w, h), interpolation=cv2.INTER_LINEAR).astype(np.float32)
     gain = np.clip(245 / np.maximum(paper, 1), 1, 3)
     return Image.fromarray(np.clip(rgb * gain[..., None], 0, 255).astype(np.uint8))
+
+
+def whiteboard(image: Image.Image) -> Image.Image:
+    """Marker on a whiteboard: make the board white, take away glare and the marks of old writing, and bring faded
+    strokes under the glare back to full colour. Colours stay: red ink stays red."""
+    rgb = np.asarray(image, np.float32)
+    h, w = rgb.shape[:2]
+    scale = 384 / max(h, w)
+    size = (max(1, round(w * scale)), max(1, round(h * scale)))
+    # The board's brightness around each pixel, glare included: the brightest value nearby, smoothed.
+    board = cv2.resize(rgb, size, interpolation=cv2.INTER_AREA)
+    board = cv2.GaussianBlur(cv2.dilate(board, np.ones((11, 11), np.uint8)), (0, 0), 6)
+    board = np.maximum(cv2.resize(board, (w, h), interpolation=cv2.INTER_LINEAR), 1)
+    ink = np.clip(1 - rgb / board, 0, 1)  # 0 on bare board, towards 1 on strong marker, per colour channel
+    strength = ink.max(axis=2)
+    # Under glare, strokes are faint: compare each stroke with the strongest ink around it, not with a fixed level.
+    nearby = cv2.resize(cv2.dilate(cv2.resize(strength, size, interpolation=cv2.INTER_AREA), np.ones((25, 25), np.uint8)),
+                        (w, h), interpolation=cv2.INTER_LINEAR)
+    gain = 1 / np.maximum(nearby, 0.25)  # never boost the bare board: its noise would become ink
+    boosted = np.clip(ink * gain[..., None] * 0.85, 0, 1)
+    boosted[(strength * gain < 0.18) | (strength < 0.08)] = 0  # ghosts of erased writing and the board's own texture
+    return Image.fromarray((255 * (1 - boosted)).astype(np.uint8))
