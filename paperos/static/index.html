@@ -6,9 +6,29 @@
 <title>PaperOS: paper, made editable</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M7 3h13l6 6v20H7z' fill='%23f2a65a'/><path d='M11 16c3-3 6 3 10 0M11 22c3-3 6 3 10 0' stroke='%231d1a17' stroke-width='2' fill='none' stroke-linecap='round'/></svg>">
 <link rel="stylesheet" href="vendor/quill/quill.snow.css">
+<link rel="stylesheet" href="vendor/codemirror/codemirror.css">
 <link rel="stylesheet" href="style.css">
 <script src="vendor/quill/quill.js"></script>
 <script src="vendor/joint/joint.min.js"></script>
+<script src="vendor/codemirror/codemirror.js"></script>
+<script src="vendor/codemirror/addon/simple.js"></script>
+<script src="vendor/codemirror/addon/matchbrackets.js"></script>
+<script src="vendor/codemirror/mode/python.js"></script>
+<script src="vendor/codemirror/mode/clike.js"></script>
+<script src="vendor/codemirror/mode/javascript.js"></script>
+<script src="vendor/codemirror/mode/xml.js"></script>
+<script src="vendor/codemirror/mode/css.js"></script>
+<script src="vendor/codemirror/mode/htmlmixed.js"></script>
+<script src="vendor/codemirror/mode/sql.js"></script>
+<script src="vendor/codemirror/mode/php.js"></script>
+<script src="vendor/codemirror/mode/ruby.js"></script>
+<script src="vendor/codemirror/mode/go.js"></script>
+<script src="vendor/codemirror/mode/rust.js"></script>
+<script src="vendor/codemirror/mode/swift.js"></script>
+<script src="vendor/codemirror/mode/r.js"></script>
+<script src="vendor/codemirror/mode/octave.js"></script>
+<script src="vendor/codemirror/mode/shell.js"></script>
+<script src="vendor/codemirror/mode/pascal.js"></script>
 </head>
 <body data-view="landing">
 <header>
@@ -40,6 +60,7 @@
         <button type="button" role="tab" data-kind="chart"><i>▮</i>Charts</button>
         <button type="button" role="tab" data-kind="diagram"><i>◇</i>Diagrams</button>
         <button type="button" role="tab" data-kind="math"><i>∑</i>Equations</button>
+        <button type="button" role="tab" data-kind="code"><i>{ }</i>Code</button>
       </div>
     </div>
 
@@ -65,6 +86,7 @@
       <li><b>Charts</b>Excel · CSV · Python</li>
       <li><b>Tables</b>Excel · CSV</li>
       <li><b>Text</b>Word · TXT</li>
+      <li><b>Code</b>.py .java .c … · Jupyter · Word · PDF</li>
       <li><b>Mixed pages</b>Word · PDF · LaTeX · Markdown</li>
     </ul>
 
@@ -88,7 +110,7 @@
       <span class="hint">or <u>choose a file</u>. You can also paste it with Ctrl+V.</span>
       <span class="button dark">Upload</span>
     </label>
-    <p class="small">Diagrams, equations, charts, tables, text, or all of them on one page.</p>
+    <p class="small">Diagrams, equations, charts, tables, text, code, or all of them on one page.</p>
   </section>
 
   <section id="busy" aria-live="polite">
@@ -107,6 +129,7 @@
             <option value="chart">chart</option>
             <option value="table">table</option>
             <option value="text">text</option>
+            <option value="code">program</option>
             <option value="mixed">mixed page</option>
           </select>
         </label>

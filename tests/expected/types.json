@@ -78,5 +78,53 @@
   "mixed/generated-page.jpg": [
     "mixed",
     0
+  ],
+  "code/generated-python.jpg": [
+    "code",
+    0
+  ],
+  "code/generated-java.jpg": [
+    "code",
+    0
+  ],
+  "code/generated-c.jpg": [
+    "code",
+    0
+  ],
+  "code/generated-javascript.jpg": [
+    "code",
+    0
+  ],
+  "code/generated-python-bug.jpg": [
+    "code",
+    0
+  ],
+  "code/generated-notes-with-code.jpg": [
+    "mixed",
+    0
+  ],
+  "whiteboard/wb-flowchart.jpg": [
+    "diagram",
+    0
+  ],
+  "whiteboard/wb-notes.jpg": [
+    "text",
+    0
+  ],
+  "photos/desk-bar.jpg": [
+    "chart",
+    0
+  ],
+  "photos/desk-notes.jpg": [
+    "text",
+    0
+  ],
+  "photos/desk-python.jpg": [
+    "code",
+    0
+  ],
+  "photos/desk-quadratic.jpg": [
+    "math",
+    0
   ]
 }

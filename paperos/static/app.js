@@ -140,7 +140,7 @@ if (location.hash === "#upload") view("start");
 
 // Landing page: the chips take turns, and sections fade in once they scroll into view.
 const SAYS = { text: "Notes become Word", table: "Tables become Excel", chart: "Charts become Excel and Python",
-  diagram: "Diagrams become draw.io", math: "Equations become LaTeX" };
+  diagram: "Diagrams become draw.io", math: "Equations become LaTeX", code: "Code becomes a .py file or a notebook" };
 const chips = [...document.querySelectorAll(".chips button")];
 let chip = 3, paused = false;
 function pick(i) {

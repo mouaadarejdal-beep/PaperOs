@@ -10,9 +10,10 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image
 
 from paperos.exporters import FORMATS, PREVIEWS, ExportError
-from paperos.model import Document, Kind
+from paperos.model import Code, Document, Kind
 from paperos.pipeline import read_photo
 from paperos.reader import ReaderError
+from paperos.syntax import find_problem
 
 MAX_BYTES = 25 * 1024 * 1024
 app = FastAPI(title="PaperOS")
@@ -60,6 +61,15 @@ def export(format_id: str, document: Document):
         data = path.read_bytes()
     return Response(data, media_type="application/octet-stream",
                     headers={"Content-Disposition": f'attachment; filename="{path.name}"'})
+
+
+@app.post("/api/check-code")
+def check_code(code: Code):
+    """The first line that cannot be right, for the editor. The code is parsed, never run."""
+    if len(code.source) > 200_000:
+        return {"line": None, "message": ""}
+    problem = find_problem(code)
+    return {"line": problem.line, "message": problem.message} if problem else {"line": None, "message": ""}
 
 
 @app.post("/api/preview")

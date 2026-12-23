@@ -283,3 +283,13 @@ figure img { display: block; max-width: 100%; max-height: calc(100vh - 120px); m
   .links { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } .scribble path { stroke-dashoffset: 0; } .reveal { opacity: 1; transform: none; } }
+
+/* ------------------------------------------------------------ code */
+.coder { border: 1px solid var(--rule); border-radius: 12px; overflow: hidden; background: var(--sheet); }
+.coder .CodeMirror { height: auto; min-height: 120px; font: 14px/1.5 Consolas, "Cascadia Mono", "Courier New", monospace; }
+.coder .CodeMirror-gutters { background: #faf7f2; border-right: 1px solid var(--rule); }
+.coder .CodeMirror-linebackground.unsure { background: var(--doubt); }
+.coder .problem { box-shadow: inset 3px 0 0 var(--error); background: #fde8e6; }
+.status.bad { color: var(--error); font-weight: 600; }
+.demo[data-kind=code] .doc::after { opacity: 1; content: "def area(r):\A    return 3.14*r*r"; white-space: pre; font: 15px/1.6 Consolas, monospace;
+  color: #2547b8; background: #f6f7f9; padding: 10px 12px; height: auto; }

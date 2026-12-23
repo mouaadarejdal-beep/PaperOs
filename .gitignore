@@ -12,3 +12,6 @@ samples/tests/
 
 # Design references (screenshots of other sites): kept on this computer only
 docs/design/
+
+# Model weights: downloaded by scripts/get_models.py
+models/

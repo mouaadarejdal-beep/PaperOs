@@ -2,7 +2,7 @@
 from pathlib import Path
 from typing import Callable, NamedTuple, Optional
 
-from paperos.exporters import chart, diagram, math, page, table, text
+from paperos.exporters import chart, code, diagram, math, page, table, text, tikz
 from paperos.exporters.errors import ExportError  # noqa: F401
 from paperos.model import Document
 
@@ -34,6 +34,14 @@ FORMATS: dict[str, dict[str, Format]] = {
     "text": {
         "docx": Format("Word", lambda d, p: text.to_docx(d.text, p)),
         "txt": Format("TXT", lambda d, p: text.to_txt(d.text, p)),
+    },
+    "code": {
+        "source": Format("Source file", lambda d, p: code.to_source(d.code, p)),
+        "ipynb": Format("Jupyter", lambda d, p: code.to_ipynb(d.code, p)),
+        "docx": Format("Word", lambda d, p: code.to_docx(d.code, p)),
+        "pdf": Format("PDF", lambda d, p: code.to_pdf(d.code, p)),
+        "md": Format("Markdown", lambda d, p: code.to_md(d.code, p)),
+        "tex": Format("LaTeX", lambda d, p: code.to_tex(d.code, p)),
     },
     "table": {
         "xlsx": Format("Excel", lambda d, p: table.to_xlsx(d.table, p)),

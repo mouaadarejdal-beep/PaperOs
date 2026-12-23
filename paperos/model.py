@@ -177,12 +177,39 @@ class Text(BaseModel):
     blocks: list[Block]
 
 
-Kind = Literal["diagram", "math", "chart", "table", "text", "mixed"]
+# Programming languages: id -> (name shown to people, file extension).
+LANGUAGES = {
+    "python": ("Python", "py"), "java": ("Java", "java"), "c": ("C", "c"), "cpp": ("C++", "cpp"), "csharp": ("C#", "cs"),
+    "javascript": ("JavaScript", "js"), "typescript": ("TypeScript", "ts"), "html": ("HTML", "html"), "css": ("CSS", "css"),
+    "sql": ("SQL", "sql"), "php": ("PHP", "php"), "ruby": ("Ruby", "rb"), "go": ("Go", "go"), "rust": ("Rust", "rs"),
+    "kotlin": ("Kotlin", "kt"), "swift": ("Swift", "swift"), "r": ("R", "r"), "matlab": ("MATLAB", "m"),
+    "bash": ("Shell", "sh"), "pascal": ("Pascal", "pas"), "other": ("Other or pseudo-code", "txt"),
+}
+Language = Literal[tuple(LANGUAGES)]
+
+
+class CodeLine(BaseModel):
+    text: Str = Field("", description="The line as written, with the spaces that indent it")
+    confidence: float = 1.0
+
+
+class Code(BaseModel):
+    """A program, line by line, exactly as written: never corrected."""
+    language: Language = "other"
+    lines: list[CodeLine]
+
+    @property
+    def source(self) -> str:
+        return "\n".join(line.text for line in self.lines) + "\n"
+
+
+Kind = Literal["diagram", "math", "chart", "table", "text", "code", "mixed"]
 
 
 class Look(BaseModel):
     """First glance at a photo, before reading it."""
     type: Kind
+    whiteboard: bool = Field(False, description="A whiteboard photo: glare and marker colours need their own cleanup")
     turns: int = Field(0, description="Quarter turns counter-clockwise that make the writing upright")
 
 
@@ -203,6 +230,7 @@ class Document(BaseModel):
     math: Optional[Math] = None
     chart: Optional[Chart] = None
     text: Optional[Text] = None
+    code: Optional[Code] = None
     parts: list["Document"] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     # Only for the parts of a mixed page:
@@ -223,5 +251,6 @@ class Document(BaseModel):
     def is_empty(self) -> bool:
         return not (self.picture or (self.table and self.table.rows) or (self.diagram and self.diagram.nodes)
                     or (self.math and self.math.equations) or (self.text and self.text.blocks)
+                    or (self.code and any(line.text.strip() for line in self.code.lines))
                     or (self.chart and self.chart.categories and self.chart.series)
                     or any(not p.is_empty() for p in self.parts))
