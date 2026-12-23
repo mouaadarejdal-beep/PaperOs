@@ -107,8 +107,9 @@ def _on_edges(line: np.ndarray, edges: np.ndarray) -> float:
         steps = max(2, int(np.linalg.norm(end - start)))
         points = start + np.linspace(0, 1, steps)[:, None] * (end - start)
         xs, ys = points[:, 0].round().astype(int), points[:, 1].round().astype(int)
-        inside = (xs >= 2) & (xs < w - 2) & (ys >= 2) & (ys < h - 2)  # along the photo's border, nothing can be seen
-        hits += int((edges[ys[inside], xs[inside]] > 0).sum()) + int((~inside).sum())
+        # The photo's own border is no evidence: a sheet that runs off the photo is left whole, never guessed.
+        inside = (xs >= 3) & (xs < w - 3) & (ys >= 3) & (ys < h - 3)
+        hits += int((edges[ys[inside], xs[inside]] > 0).sum())
         total += steps
     return hits / total
 

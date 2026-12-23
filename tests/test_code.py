@@ -6,6 +6,7 @@ import zipfile
 import docx
 import pytest
 from fastapi.testclient import TestClient
+from playwright.sync_api import expect
 
 from conftest import SAMPLES, expected
 from paperos.checks import CheckedReader, check_code
@@ -289,8 +290,8 @@ def test_browser_code_editor(page, fake_reader, tmp_path):
     fake_reader(doc(shown))
     page.set_input_files("input[type=file]", SAMPLES / "code" / "generated-python.jpg")
     page.wait_for_selector("#review .CodeMirror")
-    assert page.locator(".CodeMirror-linebackground.unsure").count() == 1
-    assert page.locator("#doubts").inner_text() == "1 to check"
+    expect(page.locator(".CodeMirror-linebackground.unsure")).to_have_count(1)  # drawn once the editor is visible
+    expect(page.locator("#doubts")).to_have_text("1 to check")
     page.wait_for_selector(".status:not(.bad):text('No syntax problem')")
     page.locator(".CodeMirror-line").nth(2).click()
     page.keyboard.press("End")

@@ -190,3 +190,12 @@ def test_whiteboard_is_recognised(name):
     from paperos.reader import get_reader
 
     assert get_reader().look(clean_image(SAMPLES / "whiteboard" / name)).whiteboard  # what read_photo shows it
+
+
+@pytest.mark.parametrize("name", ["tables/Screenshot 2026-12-20 031846.png", "tests/mixed-faraday.png"])
+def test_a_sheet_that_runs_off_the_photo_is_never_cut(name):
+    """Its outline would follow the photo's border, which says nothing about where the sheet ends."""
+    path = SAMPLES / name
+    if not path.exists():
+        pytest.skip("kept on the author's computer only")
+    assert find_sheet(load(path)) is None
