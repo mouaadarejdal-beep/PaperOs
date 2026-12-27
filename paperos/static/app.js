@@ -27,6 +27,32 @@ async function ask(url, options) {
 }
 
 const MAX_PHOTOS = 10;
+// Vercel refuses uploads over 4.5 MB. On the user's own computer photos are sent as they are.
+const MAX_UPLOAD = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) ? Infinity : 4_000_000;
+
+// A copy of the photo that fits in the given bytes. PaperOS never looks at more than 4096 pixels a side.
+async function shrink(file, bytes) {
+  if (file.size <= bytes) return file;
+  let photo;
+  try {
+    photo = await createImageBitmap(file);
+  } catch {
+    return file; // the server says what is wrong with it
+  }
+  const canvas = document.createElement("canvas");
+  for (let side = 4096; side > 500; side *= 0.8) {
+    const scale = Math.min(1, side / Math.max(photo.width, photo.height));
+    canvas.width = Math.round(photo.width * scale);
+    canvas.height = Math.round(photo.height * scale);
+    const pen = canvas.getContext("2d");
+    pen.fillStyle = "#fff"; // JPEG has no transparency
+    pen.fillRect(0, 0, canvas.width, canvas.height);
+    pen.drawImage(photo, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.88));
+    if (blob && blob.size <= bytes) return new File([blob], file.name, { type: "image/jpeg" });
+  }
+  return file;
+}
 
 // One photo, or several that become one document.
 async function read(files, kind) {
@@ -42,7 +68,8 @@ async function read(files, kind) {
     : "Reading your page\u2026 a few seconds, up to half a minute for a mixed page.";
   view("busy");
   const form = new FormData();
-  for (const file of files) form.append(files.length > 1 ? "files" : "file", file);
+  for (const file of files) form.append(files.length > 1 ? "files" : "file", await shrink(file, MAX_UPLOAD / files.length));
+  if (turn !== state.turn) return;
   if (kind) form.append("kind", kind);
   try {
     const url = files.length > 1 ? "/api/read-many" : "/api/read";
@@ -158,6 +185,16 @@ function showDoubts() {
   $("#doubts").textContent = count ? `${count} to check` : "";
 }
 
+// PDF when the server has no browser to make it: this browser prints the page, and "Save as PDF" is one of its printers.
+function print(html) {
+  document.querySelector("iframe.print")?.remove();
+  const frame = Object.assign(document.createElement("iframe"), { className: "print", srcdoc: html });
+  frame.setAttribute("sandbox", "allow-same-origin allow-modals"); // no scripts
+  frame.style.cssText = "position:fixed;width:0;height:0;border:0;visibility:hidden";
+  frame.onload = () => frame.contentWindow.print();
+  document.body.append(frame);
+}
+
 async function save(doc, format, button, suffix) {
   document.activeElement?.blur(); // commits the edit in progress
   showError();
@@ -168,6 +205,7 @@ async function save(doc, format, button, suffix) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(doc),
     });
+    if (answer.headers.get("Content-Type").startsWith("text/html")) return print(await answer.text());
     const link = document.createElement("a");
     link.href = URL.createObjectURL(await answer.blob());
     const extension = answer.headers.get("Content-Disposition").match(/\.(\w+)"/)[1]; // LaTeX with photos is a zip

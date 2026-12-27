@@ -1,15 +1,19 @@
 """Web app. It stores nothing: the browser holds the document and sends it back to export it."""
 import base64
 import io
+import json
 import tempfile
 from pathlib import Path
 from typing import Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 
 from paperos.exporters import FORMATS, PREVIEWS, ExportError
+from paperos.exporters.errors import PrintPage
 from paperos.model import Code, Document, Kind
 from paperos.pipeline import MAX_PHOTOS, read_photo, read_photos
 from paperos.reader import ReaderError
@@ -33,20 +37,27 @@ def _open(file: UploadFile, number: Optional[int] = None) -> Image.Image:
         raise HTTPException(400, f"{what} an image PaperOS can open. Use JPG, PNG or WebP.")
 
 
-def _answer(photos: list[Image.Image], document: Document) -> dict:
+def _stream(data: bytes, media_type: str, headers: Optional[dict] = None) -> StreamingResponse:
+    """In pieces: Vercel refuses answers over 4.5 MB unless they are streamed, and photos easily get there."""
+    step = 256 * 1024
+    return StreamingResponse((data[i:i + step] for i in range(0, len(data), step)), media_type=media_type, headers=headers)
+
+
+def _answer(photos: list[Image.Image], document: Document) -> StreamingResponse:
     def url(photo: Image.Image) -> str:
         buffer = io.BytesIO()
         photo.save(buffer, "JPEG", quality=88)
         return "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode()
 
     images = [url(p) for p in photos]
-    return {
+    answer = {
         "image": images[0],
         "images": images,
         "document": document,
         "formats": _formats(document.type),
         "part_formats": {p.type: _formats(p.type) for p in document.parts},
     }
+    return _stream(json.dumps(jsonable_encoder(answer)).encode(), "application/json")
 
 
 @app.post("/api/read")
@@ -85,11 +96,13 @@ def export(format_id: str, document: Document):
         path = Path(folder) / f"{document.type}.{format_id}"
         try:
             path = fmt.write(document, path) or path
+        except PrintPage as e:
+            return HTMLResponse(e.html)
         except ExportError as e:
             raise HTTPException(422, str(e))
         data = path.read_bytes()
-    return Response(data, media_type="application/octet-stream",
-                    headers={"Content-Disposition": f'attachment; filename="{path.name}"'})
+    return _stream(data, "application/octet-stream",
+                   headers={"Content-Disposition": f'attachment; filename="{path.name}"'})
 
 
 @app.post("/api/check-code")

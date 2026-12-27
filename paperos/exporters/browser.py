@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 from typing import Optional
 
-from paperos.exporters.errors import ExportError
+from paperos.exporters.errors import ExportError, PrintPage
 
 _PLACES = [r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe", r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe",
            r"%ProgramFiles%\Google\Chrome\Application\chrome.exe", r"%LocalAppData%\Google\Chrome\Application\chrome.exe",
@@ -42,11 +42,12 @@ def find_browser() -> Optional[str]:
 
 def write_pdf(body: str, path: Path, title: str = "PaperOS") -> None:
     browser = find_browser()
+    page = _PAGE.format(title=title, body=body)
     if not browser:
-        raise ExportError("PDF needs Microsoft Edge or Chrome on this computer. Download Word and save it as PDF from there.")
+        raise PrintPage("PDF needs Microsoft Edge or Chrome on this computer. Download Word and save it as PDF from there.", page)
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         source, result = Path(folder) / "page.html", Path(folder) / "page.pdf"
-        source.write_text(_PAGE.format(title=title, body=body), "utf-8")
+        source.write_text(page, "utf-8")
         try:
             # Its own profile, so that a browser the user has open is not involved.
             subprocess.run([browser, "--headless", "--disable-gpu", "--no-first-run", "--disable-extensions",

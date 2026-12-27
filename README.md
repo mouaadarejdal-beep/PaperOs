@@ -45,6 +45,17 @@ A notebook photographed open has curved lines. With [UVDoc](https://github.com/t
 
 Without them PaperOS still finds the sheet and straightens it with OpenCV. `PAPEROS_SCAN=0` turns the whole step off.
 
+## Put it on Vercel
+
+Import the repository at https://vercel.com/new and add `GEMINI_API_KEY` under Environment Variables. `app.py` and `vercel.json` do the rest. Differences from your own computer:
+
+- Photos over 4 MB (all photos together) are made smaller in the browser before they are sent.
+- PDF of equations, code and mixed pages opens the print window: choose "Save as PDF".
+- Bent pages are not flattened (UVDoc is not installed there).
+- A reading may take 5 minutes at most, so send fewer photos at once if it stops.
+
+Anyone who has the link uses your Gemini key's quota.
+
 ## Can I trust the result?
 
 AI models sometimes misread a digit and sound sure about it. So PaperOS reads every photo twice, with two different models, and highlights in yellow whatever they disagree on. In tables it also checks that rows and columns add up to their totals. In code, it checks that Python can parse the program (it is never run) and that brackets match in other languages, and highlights the first line that cannot be right. It never fixes code: a missing colon on the paper stays missing, so you see your own mistakes.
