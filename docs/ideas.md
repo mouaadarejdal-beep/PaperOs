@@ -12,6 +12,9 @@ Add one line per idea, newest first: `- YYYY-MM-DD: the idea, and why it helps`
 - 2026-12-30: **Login:** people sign in before using the app. Today anyone with the link can use up the Gemini quota. Smaller first step: one shared access code. With accounts, the saved library could also follow you from laptop to phone.
 - 2026-12-30: **Open in draw.io:** one click opens the diagram in draw.io, ready to edit, like "Open in Overleaf" for LaTeX. Draw by hand, take a photo, edit it there. Today you download the file and open it yourself. draw.io documents a link for this: https://www.drawio.com/doc/faq/supported-url-parameters
 - 2026-12-30: **Check diagrams with OpenCV:** Gemini says what the shapes are and where they sit, then OpenCV looks at the ink itself: is there really a line between two shapes, does it have an arrowhead, what colour is it? Anything that does not match gets highlighted. It is a free library that runs on the server with the app, so everyone who uses the app gets it, with no extra Gemini requests.
+- 2026-12-30: **Arabic and French:** read Arabic and French handwriting well, and lay Arabic out from right to left in the editor and in every file.
+- 2026-12-30: **Learn from corrections:** what a user fixes becomes a test case, so we can measure whether PaperOS gets more accurate. Ask the user first: today the app promises that photos are never stored.
+- 2026-12-30: **Whole notebook:** drop many pages and get one clean document with headings and a table of contents. Today up to 10 photos can be joined, without a table of contents.
 
 ## Suggested, not started
 
