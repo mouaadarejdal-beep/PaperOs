@@ -1,6 +1,7 @@
 import { drawioLink } from "./drawio.js";
 import { editors } from "./editors.js";
 import * as library from "./library.js";
+import { readAll } from "./notebook.js";
 
 const $ = (selector) => document.querySelector(selector);
 const state = { files: [], doc: null, turn: 0, page: null };
@@ -28,7 +29,7 @@ async function ask(url, options) {
   throw new Error(typeof body.detail === "string" ? body.detail : "Something went wrong. Try again.");
 }
 
-const MAX_PHOTOS = 10;
+const MAX_PHOTOS = 40;
 // Vercel refuses uploads over 4.5 MB. On the user's own computer photos are sent as they are.
 const MAX_UPLOAD = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) ? Infinity : 4_000_000;
 
@@ -58,25 +59,34 @@ async function shrink(file, bytes) {
 
 // One photo, or several that become one document.
 async function read(files, kind) {
+  if (kind === "mixed" && files.length > 1) kind = null; // several photos always make a mixed document
+  const tooMany = files.length - MAX_PHOTOS;
   files = files.slice(0, MAX_PHOTOS);
   const turn = ++state.turn; // a newer photo makes older answers irrelevant
   const before = document.body.dataset.view === "work" ? "work" : "start";
-  showError();
+  showError(tooMany > 0 ? `PaperOS reads up to ${MAX_PHOTOS} photos at once, so the last ${tooMany} are left out.` : "");
   state.files = files;
-  URL.revokeObjectURL($("#busy-photo").src);
-  $("#busy-photo").src = URL.createObjectURL(files[0]);
-  $("#busy-text").textContent = files.length > 1
-    ? `Reading ${files.length} photos into one document\u2026 up to half a minute each.`
-    : "Reading your page\u2026 a few seconds, up to half a minute for a mixed page.";
   view("busy");
-  const form = new FormData();
-  for (const file of files) form.append(files.length > 1 ? "files" : "file", await shrink(file, MAX_UPLOAD / files.length));
-  if (turn !== state.turn) return;
-  if (kind) form.append("kind", kind);
+  const progress = (i, file, again) => {
+    URL.revokeObjectURL($("#busy-photo").src);
+    $("#busy-photo").src = URL.createObjectURL(file);
+    $("#busy-text").textContent = files.length < 2 ? "Reading your page\u2026 a few seconds, up to half a minute for a mixed page."
+      : again ? `Trying page ${i + 1} again\u2026` : `Reading page ${i + 1} of ${files.length}\u2026`;
+    $("#busy progress").hidden = files.length < 2;
+    $("#busy progress").max = files.length;
+    $("#busy progress").value = again ? files.length : i;
+  };
+  const readOne = async (file) => {
+    const form = new FormData();
+    form.append("file", await shrink(file, MAX_UPLOAD));
+    if (kind) form.append("kind", kind);
+    return (await ask("/api/read", { method: "POST", body: form })).json();
+  };
   try {
-    const url = files.length > 1 ? "/api/read-many" : "/api/read";
-    const { images, document: doc, formats, part_formats: partFormats } = await (await ask(url, { method: "POST", body: form })).json();
-    if (turn !== state.turn) return;
+    const answer = await readAll(files, readOne, progress, () => turn === state.turn);
+    if (!answer) return;
+    const { images, document: doc } = answer;
+    const formats = answer.formats[doc.type], partFormats = answer.formats;
     await finishSaving();
     state.doc = doc;
     showPhotos(images);
@@ -224,7 +234,7 @@ function showDocument(formats, partFormats) {
   }));
   $("#review").replaceChildren();
   editors[doc.type](doc, $("#review"), showDoubts,
-    (part, number) => downloads(partFormats[part.type], () => part, () => `-part${number()}`));
+    (part, number) => downloads(partFormats[part.type] || [], () => part, () => `-part${number()}`));
   showDoubts();
   const overleaf = formats.some((f) => f.id === "tex") ? [openInOverleaf(() => doc)] : [];
   $("#exports").replaceChildren(doc.type === "mixed" ? "Download the whole page as" : "Download as", ...downloads(formats, () => doc),

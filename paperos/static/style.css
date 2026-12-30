@@ -365,3 +365,4 @@ math-field::part(menu-toggle) { display: none; }
   .sheets-view .hint { flex-basis: 100%; }
   .hero { padding: 100px 16px 32px; border-radius: 22px; }
 }
+progress { width: min(320px, 80vw); accent-color: var(--peach-deep); }

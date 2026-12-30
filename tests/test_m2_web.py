@@ -38,7 +38,7 @@ def test_upload_edit_export(fake_reader):
     assert answer.status_code == 200
     body = answer.json()
     assert body["image"].startswith("data:image/jpeg;base64,")
-    assert [f["id"] for f in body["formats"]] == ["xlsx", "csv"]
+    assert [f["id"] for f in body["formats"]["table"]] == ["xlsx", "csv"]
     document = body["document"]
     document["table"]["rows"][1][1]["text"] = "$9"
     out = client.post("/api/export/xlsx", json=document)

@@ -4,7 +4,7 @@ import io
 import json
 import tempfile
 from pathlib import Path
-from typing import Optional
+from typing import Optional, get_args
 
 from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.encoders import jsonable_encoder
@@ -18,7 +18,7 @@ from paperos.exporters import FORMATS, PREVIEWS, ExportError
 from paperos.exporters.diagram import DrawioError, from_drawio
 from paperos.exporters.errors import PrintPage
 from paperos.model import Code, Document, Kind
-from paperos.pipeline import MAX_PHOTOS, read_photo, read_photos
+from paperos.pipeline import place, read_photo
 from paperos.reader import ReaderError
 from paperos.syntax import find_problem
 
@@ -27,18 +27,16 @@ MAX_BYTES = 25 * 1024 * 1024
 app = FastAPI(title="PaperOS")
 
 
-def _open(file: UploadFile, number: Optional[int] = None) -> Image.Image:
-    which = f"Photo {number}" if number else "This image"
+def _open(file: UploadFile) -> Image.Image:
     data = file.file.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
-        raise HTTPException(413, f"{which} is larger than 25 MB.")
+        raise HTTPException(413, "This image is larger than 25 MB.")
     try:
         image = Image.open(io.BytesIO(data))
         image.load()
         return image
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
-        what = f"{which} is not" if number else "This file is not"
-        raise HTTPException(400, f"{what} an image PaperOS can open. Use JPG, PNG, WebP or HEIC.")
+        raise HTTPException(400, "This file is not an image PaperOS can open. Use JPG, PNG, WebP or HEIC.")
 
 
 def _stream(data: bytes, media_type: str, headers: Optional[dict] = None) -> StreamingResponse:
@@ -47,44 +45,24 @@ def _stream(data: bytes, media_type: str, headers: Optional[dict] = None) -> Str
     return StreamingResponse((data[i:i + step] for i in range(0, len(data), step)), media_type=media_type, headers=headers)
 
 
-def _answer(photos: list[Image.Image], document: Document) -> StreamingResponse:
-    def url(photo: Image.Image) -> str:
-        buffer = io.BytesIO()
-        photo.save(buffer, "JPEG", quality=88)
-        return "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode()
-
-    images = [url(p) for p in photos]
-    answer = {
-        "image": images[0],
-        "images": images,
-        "document": document,
-        "formats": _formats(document.type),
-        "part_formats": {p.type: _formats(p.type) for p in document.parts},
-    }
-    return _stream(json.dumps(jsonable_encoder(answer)).encode(), "application/json")
-
-
 @app.post("/api/read")
 def read(file: UploadFile = File(...), kind: Optional[Kind] = Form(None)):
+    """One photo. The browser asks for several photos one after the other and joins the answers (static/notebook.js)."""
     image = _open(file)
     try:
         photo, document = read_photo(image, kind)
     except ReaderError as e:
         raise HTTPException(502, str(e))
-    return _answer([photo], document)
-
-
-@app.post("/api/read-many")
-def read_many(files: list[UploadFile] = File(...), kind: Optional[Kind] = Form(None)):
-    """Several photos, read one after the other, make one document."""
-    if len(files) > MAX_PHOTOS:
-        raise HTTPException(413, f"PaperOS reads up to {MAX_PHOTOS} photos at once.")
-    images = [_open(f, i) for i, f in enumerate(files, 1)]
-    try:
-        photos, document = read_photos(images, kind)
-    except ReaderError as e:
-        raise HTTPException(502, str(e))
-    return _answer(photos, document)
+    buffer = io.BytesIO()
+    photo.save(buffer, "JPEG", quality=88)
+    answer = {
+        "image": "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode(),
+        "size": photo.size,
+        "document": document,
+        "box": place(document),
+        "formats": {k: _formats(k) for k in get_args(Kind)},
+    }
+    return _stream(json.dumps(jsonable_encoder(answer)).encode(), "application/json")
 
 
 def _formats(kind: str) -> list[dict]:

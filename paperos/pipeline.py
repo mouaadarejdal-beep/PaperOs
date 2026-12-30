@@ -12,7 +12,8 @@ from paperos.scan import scan
 _TURNS = [None, Image.Transpose.ROTATE_90, Image.Transpose.ROTATE_180, Image.Transpose.ROTATE_270]
 
 
-MAX_PHOTOS = 10
+MAX_PHOTOS = 40
+NOTEBOOK = 5  # from this many photos on, a clean document is more useful than a copy of every sheet
 
 
 def read_photos(sources: list, kind: Optional[str] = None) -> tuple[list[Image.Image], Document]:
@@ -37,13 +38,14 @@ def read_photos(sources: list, kind: Optional[str] = None) -> tuple[list[Image.I
         if document.type == "mixed":
             parts += [p.model_copy(update={"page": page}) for p in document.parts]
         else:
-            parts.append(document.model_copy(update={"warnings": [], "page": page, "box": _place(document)}))
+            parts.append(document.model_copy(update={"warnings": [], "page": page, "box": place(document)}))
     if not parts:
         raise problem or ReaderError("None of the photos could be read.")
-    return images, Document(type="mixed", parts=parts, warnings=warnings, sheets=[i.size for i in images])
+    return images, Document(type="mixed", parts=parts, warnings=warnings, sheets=[i.size for i in images],
+                            arrange="clean" if len(images) >= NOTEBOOK else "paper")
 
 
-def _place(document: Document) -> Optional[Box]:
+def place(document: Document) -> Optional[Box]:
     """Where a photo's only part is. Diagrams know the places of their shapes; for the rest it is not measured."""
     d = document.diagram
     if not d or not d.nodes:

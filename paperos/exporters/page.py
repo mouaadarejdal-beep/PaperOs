@@ -6,7 +6,7 @@ import zipfile
 from html import escape
 from itertools import groupby
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Sequence
 
 from paperos.exporters import chart, code, diagram, math, paper, text, tikz
 from paperos.exporters.browser import as_page, write_pdf
@@ -22,6 +22,20 @@ def _rows(page: Document) -> list:
     numbers = {id(p): i for i, p in enumerate(page.parts, 1)}
     return [[(share, [(numbers[id(p)], p) for p in column]) for share, column in row]
             for row in layout([p for p in page.parts if not p.is_empty()])]
+
+
+def contents(page: Document) -> dict[int, str]:
+    """The headings of a document made from several photos, by the identity of their block. A title repeated at the top of
+    the next page is listed once. Empty when a table of contents would not help."""
+    if len({p.page for p in page.parts}) < 2 or paper.sheets(page):
+        return {}
+    out, last = {}, None
+    for part in page.parts:
+        for block in part.text.blocks if part.text and part.show != "photo" else []:
+            title = " ".join(block.text.split())
+            if block.kind == "heading" and title and title.casefold() != last:
+                out[id(block)], last = title, title.casefold()
+    return out if len(out) > 1 else {}
 
 
 def _render(number: int, part: Document, convert: dict) -> list:
@@ -69,6 +83,7 @@ def to_docx(page: Document, path: Path) -> None:
         _word_sheets(doc, sheets)
         doc.save(str(path))
         return
+    _word_contents(doc, contents(page))
     for row in _rows(page):
         if len(row) == 1:
             _fill(doc, row[0][1], 6)
@@ -83,6 +98,37 @@ def to_docx(page: Document, path: Path) -> None:
                 cell._tc.remove(empty)
         doc.add_paragraph()
     doc.save(str(path))
+
+
+def _word_contents(doc, titles: dict[int, str]) -> None:
+    """Word's own table of contents, already filled in; Word adds the page numbers when it updates the table."""
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    if not titles:
+        return
+
+    def mark(run, kind: str) -> None:
+        part = OxmlElement("w:fldChar")
+        part.set(qn("w:fldCharType"), kind)
+        if kind == "begin":
+            part.set(qn("w:dirty"), "true")
+        run._r.append(part)
+
+    doc.add_paragraph().add_run("Contents").bold = True
+    for i, title in enumerate(titles.values()):
+        p = doc.add_paragraph()
+        if not i:
+            mark(p.add_run(), "begin")
+            code = OxmlElement("w:instrText")
+            code.set(qn("xml:space"), "preserve")
+            code.text = ' TOC \\o "1-3" \\h \\z \\u '
+            p.add_run()._r.append(code)
+            mark(p.add_run(), "separate")
+        p.add_run(title)
+        if i == len(titles) - 1:
+            mark(p.add_run(), "end")
+    doc.add_page_break()
 
 
 def _word_sheets(doc, sheets: list[paper.Sheet]) -> None:
@@ -280,6 +326,16 @@ def column_shares(table: Table) -> list[float]:
 
 def to_pdf(page: Document, path: Path) -> None:
     write_pdf(html(page), path)
+    titles = contents(page)
+    if titles:  # the browser cannot print page numbers in a list, but the finished file knows them
+        from pypdf import PdfReader
+
+        with open(path, "rb") as f:
+            pdf = PdfReader(f)
+            places = {name.lstrip("/"): pdf.get_destination_page_number(at) + 1 for name, at in pdf.named_destinations.items()}
+        numbers = [places.get(f"heading-{i}") for i in range(len(titles))]
+        if any(numbers):
+            write_pdf(html(page, numbers), path)
 
 
 def preview(page: Document) -> str:
@@ -287,14 +343,17 @@ def preview(page: Document) -> str:
     return as_page(html(page))
 
 
-def html(page: Document) -> str:
+def html(page: Document, numbers: Sequence[Optional[int]] = ()) -> str:
     sheets = paper.sheets(page)
     if sheets:
         return "".join(map(_html_sheet, sheets))
 
+    titles = contents(page)
+    anchors = {block: f"heading-{i}" for i, block in enumerate(titles)}
+
     def column(parts: list, share: float) -> str:
         return "".join(piece for number, part in parts for piece in _render(number, part, {
-            "text": _html_text,
+            "text": lambda t: _html_text(t, anchors),
             "math": lambda m: "".join(map(to_mathml, math.formulas(m))),
             "table": _html_table,
             "diagram": lambda d: f"<figure>{diagram.svg_text(d)}</figure>",
@@ -304,6 +363,10 @@ def html(page: Document) -> str:
         }))
 
     out = []
+    if titles:
+        lines = zip(titles.values(), anchors.values(), [*numbers, *[None] * len(titles)])
+        out.append('<nav class="contents"><h2>Contents</h2>' + "".join(
+            f'<a href="#{to}"><span>{escape(title)}</span><b>{n or ""}</b></a>' for title, to, n in lines) + "</nav>")
     for row in _rows(page):
         if len(row) == 1:
             out.append(column(row[0][1], 1))
@@ -349,11 +412,12 @@ def _html_photo(data: bytes, part: Document, column: float) -> str:
             f'src="data:image/jpeg;base64,{base64.b64encode(data).decode()}"></figure>')
 
 
-def _html_text(t: Text) -> str:
+def _html_text(t: Text, anchors: Optional[dict[int, str]] = None) -> str:
     out = []
     for kind, blocks in groupby(t.blocks, lambda b: b.kind):
         tag = {"heading": "h1", "paragraph": "p"}.get(kind, "li")
-        items = "".join(f"<{tag}>{_html_runs(b)}</{tag}>" for b in blocks)
+        names = [(f' id="{anchors[id(b)]}"' if anchors and id(b) in anchors else "", b) for b in blocks]
+        items = "".join(f"<{tag}{name}>{_html_runs(b)}</{tag}>" for name, b in names)
         out.append({"bullet": f"<ul>{items}</ul>", "number": f"<ol>{items}</ol>"}.get(kind, items))
     return "".join(out)
 
@@ -385,6 +449,7 @@ def _html_table(t: Table, height: float = 0) -> str:
 def to_tex(page: Document, path: Path) -> Optional[Path]:
     """One .tex file, or a .zip with the photos next to it: LaTeX cannot hold pictures itself."""
     photos: dict[str, bytes] = {}
+    titles = contents(page)
 
     def photo(data: bytes, part: Document, share: float) -> str:
         name = f"photo-{len(photos) + 1}.jpg"
@@ -393,7 +458,7 @@ def to_tex(page: Document, path: Path) -> Optional[Path]:
 
     def column(parts: list, share: float) -> str:
         return "\n\n".join(piece for number, part in parts for piece in _render(number, part, {
-            "text": tikz.text,
+            "text": lambda t: tikz.text(t, listed=titles),
             "math": lambda m: "\n".join(f"\\[\n{x}\n\\]" for x in math.formulas(m)),
             "table": tikz.table,
             "diagram": lambda d: tikz.diagram(d, 450 * share * 0.95),
@@ -439,7 +504,8 @@ def to_tex(page: Document, path: Path) -> Optional[Path]:
         source = tikz.document("\n\n\\newpage\n".join(pages), "landscape,margin=1cm" if sheets[0].wide else "margin=1cm", exact=True)
     else:
         rows = [[(share, column(parts, share)) for share, parts in row] for row in _rows(page)]
-        source = tikz.document("\n\n".join(row[0][1] if len(row) == 1 else tikz.side_by_side(row) for row in rows))
+        source = tikz.document(("\\tableofcontents\n\\newpage\n\n" if titles else "")
+                               + "\n\n".join(row[0][1] if len(row) == 1 else tikz.side_by_side(row) for row in rows))
     if not photos:
         path.write_text(source, "utf-8")
         return None
@@ -467,8 +533,15 @@ def to_md(page: Document, path: Path) -> None:
         "code": code.markdown,
         "photo": photo,
     }
-    pieces = [piece for i, p in enumerate(page.parts, 1) if not p.is_empty() for piece in _render(i, p, convert)]
+    titles = contents(page).values()
+    pieces = ["\n".join(["**Contents**\n", *(f"- [{_md(t)}](#{_slug(t)})" for t in titles)])] if titles else []
+    pieces += [piece for i, p in enumerate(page.parts, 1) if not p.is_empty() for piece in _render(i, p, convert)]
     path.write_text("\n\n".join(pieces) + "\n", "utf-8")
+
+
+def _slug(title: str) -> str:
+    """The anchor GitHub, GitLab and VS Code give a heading."""
+    return re.sub(r"[^\w\- ]", "", title.lower()).replace(" ", "-")
 
 
 def _md(s: str) -> str:

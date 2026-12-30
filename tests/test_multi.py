@@ -80,28 +80,6 @@ def test_parts_of_different_photos_are_never_side_by_side():
     assert [len(row) for row in layout([left, other])] == [1, 1]
 
 
-def test_server_reads_several_photos(fake_reader):
-    fake_reader(TABLE)
-    answer = client.post("/api/read-many", files=[("files", ("a.png", png(), "image/png")), ("files", ("b.png", png(), "image/png"))])
-    assert answer.status_code == 200, answer.text
-    body = answer.json()
-    assert len(body["images"]) == 2 and body["image"] == body["images"][0]
-    assert [(p["type"], p["page"]) for p in body["document"]["parts"]] == [("table", 0), ("table", 1)]
-    assert {f["id"] for f in body["formats"]} == {"docx", "pdf", "tex", "md"}
-
-
-def test_server_names_the_photo_that_is_not_an_image(fake_reader):
-    fake_reader(TABLE)
-    answer = client.post("/api/read-many", files=[("files", ("a.png", png(), "image/png")), ("files", ("b.txt", b"hello", "text/plain"))])
-    assert answer.status_code == 400 and "Photo 2" in answer.json()["detail"]
-
-
-def test_server_refuses_too_many_photos(fake_reader):
-    fake_reader(TABLE)
-    answer = client.post("/api/read-many", files=[("files", (f"{i}.png", png(), "image/png")) for i in range(11)])
-    assert answer.status_code == 413
-
-
 def test_cli_turns_several_photos_into_one_word_file(fake_reader, tmp_path):
     fake_reader(TABLE)
     sample = SAMPLES / "code" / "generated-python.jpg"
@@ -142,3 +120,54 @@ def test_two_real_photos_make_one_document(tmp_path):
     to_md(doc, tmp_path / "both.md")
     text = (tmp_path / "both.md").read_text("utf-8")
     assert text.index("def average") < text.index("Mon")
+
+
+CHAPTERS = [Document(type="text", text=Text(blocks=[Block(kind="heading", text=t), Block(text="Some words about it. " * 90)]))
+            for t in ("Limits & more", "Derivatives", "Derivatives", "Integrals", "S\u00e9rie")]
+
+
+def test_a_notebook_is_a_clean_document_with_contents(photos, tmp_path):
+    from pypdf import PdfReader
+
+    from paperos.exporters.page import contents, to_docx, to_md, to_pdf, to_tex
+    photos(*CHAPTERS)
+    _, doc = pipeline.read_photos(list("abcde"))
+    assert doc.arrange == "clean"
+    titles = ["Limits & more", "Derivatives", "Integrals", "S\u00e9rie"]
+    assert list(contents(doc).values()) == titles, "a title repeated on the next page is listed once"
+    to_docx(doc, tmp_path / "n.docx")
+    word = docx.Document(str(tmp_path / "n.docx"))
+    assert [p.text for p in word.paragraphs][:5] == ["Contents", *titles]
+    assert r'TOC \o "1-3"' in word.element.xml and any(p.style.name.startswith("Heading") for p in word.paragraphs)
+    to_md(doc, tmp_path / "n.md")
+    assert "- [Limits & more](#limits--more)" in (tmp_path / "n.md").read_text("utf-8")
+    to_tex(doc, tmp_path / "n.tex")
+    tex = (tmp_path / "n.tex").read_text("utf-8")
+    assert "\\tableofcontents" in tex and tex.count("\\addcontentsline") == 4
+    to_pdf(doc, tmp_path / "n.pdf")
+    pages = [" ".join(p.extract_text().split()) for p in PdfReader(tmp_path / "n.pdf").pages]
+    real = next(i for i, text in enumerate(pages, 1) if i > 1 and "Integrals" in text)
+    assert f"Integrals {real}" in pages[0], pages[0]
+
+
+def test_no_contents_for_one_photo_or_the_paper_look():
+    from paperos.exporters.page import contents
+    assert contents(Document(type="mixed", parts=CHAPTERS[:2], arrange="clean")) == {}
+    two = [NOTES.parts[0], CHAPTERS[1].model_copy(update={"page": 1, "box": NOTES.parts[0].box})]
+    assert contents(Document(type="mixed", parts=two, sheets=[(3, 4), (3, 4)])) == {}
+
+
+def test_browser_a_photo_that_fails_gets_a_second_chance(page, monkeypatch):
+    calls = []
+
+    def flaky(image, kind=None):
+        calls.append(image.size)
+        if len(calls) == 2:
+            raise ReaderError("Gemini is busy.")
+        return image.convert("RGB"), NOTES.model_copy(deep=True)
+    monkeypatch.setattr("paperos.server.read_photo", flaky)
+    page.set_input_files("#drop input", [{"name": f"{i}.png", "mimeType": "image/png", "buffer": png()} for i in range(6)])
+    page.wait_for_selector("#review .part")
+    assert len(calls) == 7 and page.locator("#work figure img").count() == 6
+    assert page.locator("#review .part").count() == 12 and "could not be read" not in page.locator("#warnings").inner_text()
+    assert page.locator("select[aria-label='Page layout']").input_value() == "clean"

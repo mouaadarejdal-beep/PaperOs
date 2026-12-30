@@ -29,6 +29,11 @@ figure svg {{ max-width: 100%; max-height: 220mm; height: auto; }}
 table {{ border-collapse: collapse; margin: 14pt 0; }}
 td, th {{ border: 1px solid #555; padding: 4pt 8pt; text-align: left; }}
 tr {{ break-inside: avoid; }}
+.contents {{ break-after: page; }}
+.contents h2 {{ font-size: 19pt; }}
+.contents a {{ display: flex; justify-content: space-between; gap: 8mm; color: inherit; text-decoration: none; padding: 3pt 0;
+  border-bottom: .5pt solid #ddd; }}
+.contents b {{ font-weight: normal; }}
 /* One sheet per photo, with the sizes of the paper (paper.py). */
 @page tall {{ size: A4 portrait; margin: 10mm; }}
 @page wide {{ size: A4 landscape; margin: 10mm; }}

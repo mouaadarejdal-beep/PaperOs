@@ -109,11 +109,16 @@ def sized(body: str, width: float, size: float) -> str:
             f"\\fontsize{{{size:.1f}}}{{{size * 1.25:.1f}}}\\selectfont\n{body}\n\\end{{minipage}}\\par")
 
 
-def text(t: Text, size: float = 0) -> str:
+def text(t: Text, size: float = 0, listed=()) -> str:
+    """`listed`: the headings (by identity) that go in the table of contents."""
     out = []
     for kind, blocks in groupby(t.blocks, lambda b: b.kind):
+        blocks = list(blocks)
         lines = [_runs(b) for b in blocks]
-        if kind == "heading":
+        if kind == "heading" and listed:
+            out += [f"\\section*{{{x}}}" + (f"\\addcontentsline{{toc}}{{section}}{{{x}}}" if id(b) in listed else "")
+                    for x, b in zip(lines, blocks)]
+        elif kind == "heading":
             out += [f"{{\\fontsize{{{size * HEADING:.1f}}}{{{size * HEADING * 1.2:.1f}}}\\selectfont\\bfseries {x}\\par}}" if size
                     else f"\\section*{{{x}}}" for x in lines]
         elif kind == "paragraph":

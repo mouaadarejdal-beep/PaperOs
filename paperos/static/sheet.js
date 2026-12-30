@@ -46,21 +46,30 @@ export function sheets(doc, changed, names) {
   }
   function draw() {
     const paper = doc.arrange !== "clean";
-    pages.hidden = hint.hidden = !paper;
+    pages.hidden = !paper;
+    hint.textContent = paper ? "Drag a part to move it, its corner to resize it. Double-click to edit it."
+      : doc.sheets.length > 1 ? "Part after part, with a table of contents when there are headings." : "Part after part.";
     if (!paper) return;
     const wanted = [...new Set(doc.parts.map((p) => p.page || 0))].filter((page) => doc.sheets[page]);
     for (const [page, v] of views) if (!wanted.includes(page)) { v.shell.remove(); views.delete(page); }
     for (const page of wanted) {
       if (!views.has(page)) views.set(page, view());
-      pages.append(views.get(page).shell);
-      load(page, views.get(page));
+      const v = views.get(page);
+      pages.append(v.shell);
+      v.stale = () => { v.stale = null; load(page, v); };
+      if (v.near) v.stale();
     }
   }
   function view() {
     const frame = make("iframe", { title: "Page preview", tabIndex: -1 });
     frame.setAttribute("sandbox", "allow-same-origin"); // no scripts
     const layer = make("div", { className: "layer" });
-    return { frame, layer, turn: 0, shell: make("div", { className: "paper-sheet" }, frame, layer) };
+    const v = { frame, layer, turn: 0, near: false, shell: make("div", { className: "paper-sheet" }, frame, layer) };
+    new IntersectionObserver(([entry]) => { // a notebook has many sheets: only those near the screen are drawn
+      v.near = entry.isIntersecting;
+      if (v.near) v.stale?.();
+    }, { rootMargin: "600px" }).observe(v.shell);
+    return v;
   }
   async function load(page, v) {
     const mine = ++v.turn;
