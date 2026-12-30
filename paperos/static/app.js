@@ -269,6 +269,7 @@ function openInOverleaf(getDocument) {
       const fields = zip
         ? { snip_uri: `data:application/zip;base64,${data}`, main_document: "page.tex" }
         : { snip_uri: `data:application/x-tex;base64,${data}`, snip_name: "main.tex" };
+      if (/[\u0590-\u08ff]/.test(JSON.stringify(getDocument()))) fields.engine = "xelatex"; // Arabic
       const form = Object.assign(document.createElement("form"), {
         method: "post", action: "https://www.overleaf.com/docs", target: "_blank", hidden: true,
       });

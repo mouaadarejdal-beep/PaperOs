@@ -1,6 +1,7 @@
 """Text -> Word, TXT."""
 from pathlib import Path
 
+from paperos.direction import is_rtl, segments
 from paperos.exporters.fonts import FAMILIES
 from paperos.model import Block, Text
 
@@ -39,8 +40,11 @@ def add_to(doc, text: Text, size: float = 0) -> None:
 def _add_runs(paragraph, block: Block, size: float = 0) -> None:
     from docx.shared import Pt, RGBColor
 
-    for piece in block.pieces():
-        run = paragraph.add_run(piece.text)
+    rtl = is_rtl(block.text)
+    if rtl:
+        right_to_left(paragraph)
+    for piece, (words, arabic) in ((p, s) for p in block.pieces() for s in segments(p.text, rtl)):
+        run = paragraph.add_run(words)
         run.bold = piece.bold or None
         run.italic = piece.italic or None
         run.underline = piece.underline or None
@@ -50,6 +54,44 @@ def _add_runs(paragraph, block: Block, size: float = 0) -> None:
             run.font.name = FAMILIES[piece.font]
         if piece.size or size:
             run.font.size = Pt(piece.size or round(size * 2) / 2)
+        if arabic:
+            _arabic(run)
+
+
+def right_to_left(paragraph) -> None:
+    """The paragraph starts on the right."""
+    from docx.oxml import OxmlElement
+
+    paragraph._p.get_or_add_pPr().insert_element_before(
+        OxmlElement("w:bidi"), "w:adjustRightInd", "w:snapToGrid", "w:spacing", "w:ind", "w:contextualSpacing", "w:mirrorIndents",
+        "w:suppressOverlap", "w:jc", "w:textDirection", "w:textAlignment", "w:textboxTightWrap", "w:outlineLvl", "w:divId",
+        "w:cnfStyle", "w:rPr", "w:sectPr", "w:pPrChange")
+
+
+def _arabic(run) -> None:
+    """Word keeps bold, italic, size and font of Arabic letters apart from those of Latin letters."""
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    font = run.font
+    font.rtl, font.cs_bold, font.cs_italic = True, run.bold, run.italic
+    if font.name:
+        run._r.rPr.rFonts.set(qn("w:cs"), "Arial" if font.name in ("Georgia", "Comic Sans MS") else font.name)
+    if font.size:
+        size = OxmlElement("w:szCs")
+        size.set(qn("w:val"), str(round(font.size.pt * 2)))
+        run._r.rPr.find(qn("w:sz")).addnext(size)
+
+
+def add_words(paragraph, words: str) -> None:
+    """Plain words in their own direction, for table cells."""
+    rtl = is_rtl(words)
+    if rtl:
+        right_to_left(paragraph)
+    for piece, arabic in segments(words, rtl):
+        run = paragraph.add_run(piece)
+        if arabic:
+            _arabic(run)
 
 
 def _new_numbering(doc) -> int:

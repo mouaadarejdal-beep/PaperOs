@@ -9,7 +9,7 @@ from PIL import Image
 
 from paperos import ink
 from paperos.layout import inside, overlap
-from paperos.model import UNSURE_BELOW, Box, Diagram, Document, Text
+from paperos.model import UNSURE_BELOW, Box, Diagram, Document, Table, Text
 from paperos.reader import ReaderError
 
 MAX_ZOOMS = 6  # regions read again per page: each one is a request to Gemini
@@ -90,6 +90,8 @@ def _settle(part: Document, closer: Optional[Document], partner: Optional[Docume
     if partner and partner.type != part.type:  # the reads do not even agree on what this is
         part.note, partner = NOT_SURE, None
     if closer and closer.type == part.type and not closer.is_empty():
+        if closer.table and part.table and partner and partner.table:
+            _outvote(closer.table, part.table, partner.table)
         if closer.diagram:
             closer.diagram = _page_size(closer.diagram, part.box, photo)
         witness = next((w for w in (partner, part) if w and not w.is_empty()), None)
@@ -105,6 +107,20 @@ def _settle(part: Document, closer: Optional[Document], partner: Optional[Docume
         return
     setattr(part, part.type, getattr(best, part.type))
     part.warnings = list(best.warnings)
+
+
+def _outvote(closer: Table, *others: Table) -> None:
+    """A close-up is sharper but not always right: words on which the two reads of the whole page agree are taken from them.
+    Digits are not: there the close-up is the better witness. The cell stays highlighted, as one read saw something else."""
+    from paperos.checks import DOUBTFUL, _same
+
+    places = [{(r, c): cell for r, c, cell in t.placed()} for t in (closer, *others)]
+    if not places[0].keys() == places[1].keys() == places[2].keys():
+        return
+    for spot, cell in places[0].items():
+        a, b = places[1][spot], places[2][spot]
+        if _same(a.text) == _same(b.text) != _same(cell.text) and isinstance(_same(cell.text), str):
+            cell.text, cell.confidence = a.text, DOUBTFUL
 
 
 def _page_size(d: Diagram, box: Box, photo: Image.Image) -> Diagram:

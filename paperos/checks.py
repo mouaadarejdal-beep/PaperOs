@@ -11,6 +11,7 @@ from typing import Optional
 from PIL import Image
 
 from paperos import ink
+from paperos.direction import without_marks
 from paperos.latex import canonical
 from paperos.model import LANGUAGES, Chart, Code, Diagram, Document, Look, Math, Node, Table, Text
 from paperos.reader import Reader, ReaderError
@@ -19,7 +20,7 @@ from paperos.syntax import describe, find_problem
 from paperos.values import parse_value
 
 DOUBTFUL = 0.5
-_TOTAL = re.compile(r"\b(sub-?\s?total|total|sum)\b", re.I)
+_TOTAL = re.compile(r"\b(sub-?\s?total|sous-?\s?total|total|totaux|sum|somme|\u0627\u0644\u0645\u062c\u0645\u0648\u0639|\u0645\u062c\u0645\u0648\u0639|\u0627\u0644\u0625\u062c\u0645\u0627\u0644\u064a|\u0627\u0644\u0627\u062c\u0645\u0627\u0644\u064a)\b", re.I)
 
 
 class CheckedReader:
@@ -278,7 +279,7 @@ def _distance(da: Diagram, a: Node, db: Diagram, b: Node) -> float:
 
 def _same(text: str):
     value = parse_value(text).value
-    return re.sub(r"\s+", " ", value).casefold() if isinstance(value, str) else value
+    return re.sub(r"\s+", " ", without_marks(value)).casefold() if isinstance(value, str) else value
 
 
 def _flag(table: Table, where: set) -> None:

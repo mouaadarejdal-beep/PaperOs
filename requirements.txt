@@ -12,7 +12,9 @@ python-multipart
 python-docx
 python-pptx
 latex2mathml
-matplotlib
+matplotlib>=3.11
+python-bidi
+arabic-reshaper
 reportlab
 pypdf
 lxml

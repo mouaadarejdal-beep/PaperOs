@@ -31,7 +31,7 @@ def load(path):
     ("01234", "01234", None),      # postcode / id: leading zero must survive
     ("03/04", "03/04", None),      # ambiguous date: keep as written
     ("East", "East", None),
-    ("1,23", "1,23", None),        # decimal comma is ambiguous: do not guess
+    ("1,23", 1.23, "0.00"),        # a French decimal: no English number looks like this
     ("", None, None),
 ])
 def test_parse_value(raw, value, fmt):

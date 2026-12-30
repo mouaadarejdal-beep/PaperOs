@@ -366,3 +366,9 @@ math-field::part(menu-toggle) { display: none; }
   .hero { padding: 100px 16px 32px; border-radius: 22px; }
 }
 progress { width: min(320px, 80vw); accent-color: var(--peach-deep); }
+/* Arabic lines */
+.writer .ql-editor { text-align: start; }
+.writer .ql-editor .ql-direction-rtl { direction: rtl; text-align: right; }
+.writer .ql-editor li.ql-direction-rtl { padding-left: 0; padding-right: 1.5em; }
+.writer .ql-editor li.ql-direction-rtl > .ql-ui::before { margin-left: .3em; margin-right: -1.5em; text-align: left; }
+#review table[dir=rtl] td { text-align: right; }

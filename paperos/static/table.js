@@ -1,4 +1,5 @@
 // The table editor: a small spreadsheet. Merged cells stay merged when rows and columns come and go.
+import { tableIsRtl } from "./direction.js";
 const UNSURE_BELOW = 0.8;
 const blank = (text = "") => ({ text, colspan: 1, rowspan: 1, confidence: 1 });
 
@@ -92,6 +93,7 @@ export function table(doc, box, changed) {
 
   function draw() {
     const places = placed(t.rows);
+    grid.dir = tableIsRtl(t.rows) ? "rtl" : "ltr"; // the first column of an Arabic table is on the right
     grid.replaceChildren(...t.rows.map((_, r) => make("tr", {}, ...places.filter((p) => p.r === r).map(drawCell))));
   }
   function drawCell({ r, c, cell }) {

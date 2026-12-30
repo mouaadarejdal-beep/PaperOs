@@ -14,6 +14,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from pydantic import BaseModel, Field
 
+from paperos.direction import table_is_rtl
 from paperos.latex import clean_latex
 from paperos.model import (Block, Box, Chart, Code, CodeLine, Diagram, Document, Edge, Equation, Kind, Language, Look, Math, Node,
                            Point, Series, Table, Text)
@@ -35,7 +36,8 @@ T = TypeVar("T", bound=BaseModel)
 LOOK_PROMPT = """The same page of paper is shown four times, turned differently, labelled A, B, C, D in red.
 Answer in JSON.
 
-upright: the copy in which a person can read the writing normally, from left to right.
+upright: the copy in which a person can read the writing normally, its lines horizontal and its letters not upside down.
+Latin letters run from left to right, Arabic letters from right to left.
 
 type:
 - diagram: boxes or circles joined by arrows or lines, flowcharts, graphs of nodes, architecture sketches, Venn diagrams
@@ -68,7 +70,11 @@ class _LookAnswer(BaseModel):
     whiteboard: bool = False
 
 
-_COPY = "You transcribe a photo of paper into JSON. Copy what is there; never correct, complete or compute.\n"
+_COPY = """You transcribe a photo of paper into JSON. Copy what is there; never correct, complete or compute.
+The writing can be in any language, often French, Arabic or English, also mixed in one sentence. Keep every word in its own
+language and script: never translate it or spell it in other letters. Keep accents as written (\u00e9 \u00e8 \u00ea \u00e0 \u00e7 \u00f9). Arabic is
+read from right to left: give its letters in reading order, mind the dots (\u0628 \u062a \u062b \u0646 \u064a), and add vowel signs only where drawn.
+"""
 
 
 class _Shape(BaseModel):
@@ -151,6 +157,11 @@ def _to_chart(answer: _ChartAnswer, image: Image.Image) -> Chart:
     return Chart(**answer.model_dump(exclude={"series"}), series=series)
 
 
+def _to_table(answer: Table) -> Table:
+    """The first column of an Arabic table is the one on the right. Models that are asked to start there do so only now and then."""
+    return Table(rows=[row[::-1] for row in answer.rows]) if table_is_rtl(answer) else answer
+
+
 def _to_text(answer: _TextAnswer, image: Image.Image) -> Text:
     return Text(blocks=[Block(kind=b.kind, text=b.text.strip()) for b in answer.blocks if b.text.strip()])
 
@@ -174,9 +185,11 @@ PROMPTS = {
 List every row of the table from top to bottom, including the header and total rows.
 - Keep blank cells as empty text so that columns stay aligned. Skip rows that are entirely blank.
 - Keep currency signs, percent signs and separators as written.
+- List the cells of every row from left to right as you see them on the photo, also when the table is in Arabic.
+- Many French writers cross their 7 and give the 1 a long upstroke. A comma can be a decimal mark: 3,5 stays 3,5.
 - Handwritten digits are easily confused (1/7, 5/r, 0/6, 8/1). Compare with the writer's other digits.
 - If a character is unclear, give your best reading and a confidence below 0.8 for that cell.
-""", Table, lambda answer, image: answer),
+""", Table, lambda answer, image: _to_table(answer)),
     "diagram": (_COPY + """
 List every shape on the page, then every line that joins two shapes.
 - A page can hold several separate drawings. Include them all: a Venn diagram next to a flowchart counts too.

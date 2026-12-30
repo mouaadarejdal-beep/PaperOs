@@ -11,6 +11,7 @@ from typing import Optional
 from urllib.parse import unquote
 from xml.sax.saxutils import escape
 
+from paperos.direction import drawn
 from paperos.model import Diagram, Edge, Node
 
 INK, WHITE, FONT_SIZE, LINE_HEIGHT, PAD = "#1b2040", "#ffffff", 17, 21, 24
@@ -281,7 +282,7 @@ class _Pdf:
     def text(self, x, y, line, color=INK):
         self.pdf.setFillColor(color)
         self.pdf.setFont(self.font, FONT_SIZE)
-        self.pdf.drawCentredString(x, -y, line)
+        self.pdf.drawCentredString(x, -y, drawn(line))
 
 
 class _Png:
@@ -292,7 +293,8 @@ class _Png:
         from PIL import ImageFont
 
         self.pen, self.x0, self.y0, self.zoom = pen, x0, y0, zoom
-        self.font = ImageFont.truetype(str(Path(matplotlib.get_data_path()) / "fonts/ttf/DejaVuSans.ttf"), FONT_SIZE * zoom * 0.92)
+        self.font = ImageFont.truetype(str(Path(matplotlib.get_data_path()) / "fonts/ttf/DejaVuSans.ttf"), FONT_SIZE * zoom * 0.92,
+                                       layout_engine=ImageFont.Layout.BASIC)  # `drawn` has put the letters in order
         self.thick = max(1, round(1.5 * zoom))
 
     def _at(self, x, y):
@@ -318,7 +320,7 @@ class _Png:
         self.pen.line((*self._at(x1, y1), *self._at(x2, y2)), fill=stroke, width=self.thick)
 
     def text(self, x, y, line, color=INK):
-        self.pen.text(self._at(x, y), line, fill=color, font=self.font, anchor="ms")
+        self.pen.text(self._at(x, y), drawn(line), fill=color, font=self.font, anchor="ms")
 
 
 def bounds(d: Diagram):

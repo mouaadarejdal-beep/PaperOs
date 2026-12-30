@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Optional, Sequence
 
 from paperos.exporters import chart, code, diagram, math, paper, text, tikz
+from paperos.direction import is_rtl, table_is_rtl
 from paperos.exporters.browser import as_page, write_pdf
 from paperos.exporters.errors import ExportError
 from paperos.exporters.fonts import CSS
@@ -281,19 +282,29 @@ def _fill(box, parts: list, width: float) -> None:
 def _word_table(doc, table: Table, width: float = 0, height: float = 0, size: float = 0) -> None:
     """`width` and `height` in mm and `size` in points, when the size on paper is known."""
     from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT, WD_ROW_HEIGHT_RULE
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
     from docx.shared import Mm, Pt
 
     grid = table.grid()
     target = doc.add_table(len(grid), len(grid[0]))
     target.style = "Table Grid"
+    rtl = table_is_rtl(table)
+    if rtl:
+        target._tbl.tblPr.insert_element_before(OxmlElement("w:bidiVisual"), "w:tblStyleRowBandSize", "w:tblStyleColBandSize",
+                                                "w:tblW", "w:jc", "w:tblInd", "w:tblBorders", "w:tblLayout", "w:tblLook")
     for r, c, cell in table.placed():
         spot = target.cell(r, c)
         if cell.rowspan > 1 or cell.colspan > 1:
             spot = spot.merge(target.cell(r + cell.rowspan - 1, c + cell.colspan - 1))
-        spot.text = cell.text
+        text.add_words(spot.paragraphs[0], cell.text)
+        if rtl and not is_rtl(cell.text):
+            spot.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.RIGHT
         if r == 0:
             for run in spot.paragraphs[0].runs:
                 run.bold = True
+                run.font.cs_bold = run.font.rtl
     if not size:
         doc.add_paragraph()  # otherwise two tables in a row melt together
         return
@@ -311,6 +322,10 @@ def _word_table(doc, table: Table, width: float = 0, height: float = 0, size: fl
                 paragraph.paragraph_format.space_after = Pt(0)
                 for run in paragraph.runs:
                     run.font.size = Pt(round(size * 2) / 2)
+                    if run.font.rtl:
+                        letters = OxmlElement("w:szCs")
+                        letters.set(qn("w:val"), str(round(size * 2)))
+                        run._r.rPr.find(qn("w:sz")).addnext(letters)
     end = doc.add_paragraph().paragraph_format  # two tables that touch would melt together
     end.space_after, end.line_spacing = Pt(0), Pt(1)
 
@@ -366,7 +381,7 @@ def html(page: Document, numbers: Sequence[Optional[int]] = ()) -> str:
     if titles:
         lines = zip(titles.values(), anchors.values(), [*numbers, *[None] * len(titles)])
         out.append('<nav class="contents"><h2>Contents</h2>' + "".join(
-            f'<a href="#{to}"><span>{escape(title)}</span><b>{n or ""}</b></a>' for title, to, n in lines) + "</nav>")
+            f'<a href="#{to}"{' dir="rtl"' if is_rtl(title) else ""}><span>{escape(title)}</span><b>{n or ""}</b></a>' for title, to, n in lines) + "</nav>")
     for row in _rows(page):
         if len(row) == 1:
             out.append(column(row[0][1], 1))
@@ -414,11 +429,11 @@ def _html_photo(data: bytes, part: Document, column: float) -> str:
 
 def _html_text(t: Text, anchors: Optional[dict[int, str]] = None) -> str:
     out = []
-    for kind, blocks in groupby(t.blocks, lambda b: b.kind):
-        tag = {"heading": "h1", "paragraph": "p"}.get(kind, "li")
+    for (kind, rtl), blocks in groupby(t.blocks, lambda b: (b.kind, is_rtl(b.text))):
+        tag, way = {"heading": "h1", "paragraph": "p"}.get(kind, "li"), ' dir="rtl"' if rtl else ""
         names = [(f' id="{anchors[id(b)]}"' if anchors and id(b) in anchors else "", b) for b in blocks]
-        items = "".join(f"<{tag}{name}>{_html_runs(b)}</{tag}>" for name, b in names)
-        out.append({"bullet": f"<ul>{items}</ul>", "number": f"<ol>{items}</ol>"}.get(kind, items))
+        items = "".join(f"<{tag}{name}{way}>{_html_runs(b)}</{tag}>" for name, b in names)
+        out.append({"bullet": f"<ul{way}>{items}</ul>", "number": f"<ol{way}>{items}</ol>"}.get(kind, items))
     return "".join(out)
 
 
@@ -440,8 +455,8 @@ def _html_table(t: Table, height: float = 0) -> str:
     tall = f' style="height:{height / len(t.rows):.1f}mm"' if height else ""
     for r, row in enumerate(t.rows):
         tag = "td" if r else "th"
-        rows.append(f"<tr{tall}>" + "".join(f'<{tag} colspan="{c.colspan}" rowspan="{c.rowspan}">{escape(c.text)}</{tag}>' for c in row) + "</tr>")
-    return f"<table>{''.join(rows)}</table>"
+        rows.append(f"<tr{tall}>" + "".join(f'<{tag} colspan="{c.colspan}" rowspan="{c.rowspan}" dir="auto">{escape(c.text)}</{tag}>' for c in row) + "</tr>")
+    return f"<table{' dir="rtl"' if table_is_rtl(t) else ''}>{''.join(rows)}</table>"
 
 # ---------------------------------------------------------------- LaTeX
 
@@ -527,7 +542,7 @@ def to_md(page: Document, path: Path) -> None:
     convert = {
         "text": _md_text,
         "math": lambda m: "\n\n".join(f"$$\n{x}\n$$" for x in math.formulas(m)),
-        "table": lambda t: _md_table(t.grid()),
+        "table": lambda t: _md_rtl(_md_table(t.grid())) if table_is_rtl(t) else _md_table(t.grid()),
         "diagram": _mermaid,
         "chart": _md_chart,
         "code": code.markdown,
@@ -551,10 +566,11 @@ def _md(s: str) -> str:
 
 def _md_text(t: Text) -> str:
     out = []
-    for kind, blocks in groupby(t.blocks, lambda b: b.kind):
+    for (kind, rtl), blocks in groupby(t.blocks, lambda b: (b.kind, is_rtl(b.text))):
         mark = {"heading": "# ", "bullet": "- ", "number": "1. "}.get(kind, "")
         lines = [(f"{i}. " if kind == "number" else mark) + _md_runs(b) for i, b in enumerate(blocks, 1)]
-        out.append(("\n" if kind in ("bullet", "number") else "\n\n").join(lines))
+        body = ("\n" if kind in ("bullet", "number") else "\n\n").join(lines)
+        out.append(_md_rtl(body) if rtl else body)
     return "\n\n".join(out)
 
 
@@ -572,6 +588,11 @@ def _md_runs(block: Block) -> str:
         out.append(lead + core + tail)
     text = re.sub(r" {2,}", " ", "".join(out)).strip()
     return re.sub(r"^(#+|[-+>]|\d+(?=[.)]\s))", lambda m: m[1] + "\\" if m[1].isdigit() else "\\" + m[1], text)
+
+
+def _md_rtl(body: str) -> str:
+    """Markdown has no word for the direction of the text, but takes this piece of HTML."""
+    return f'<div dir="rtl">\n\n{body}\n\n</div>'
 
 
 def _md_table(rows: list[list]) -> str:

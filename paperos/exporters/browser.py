@@ -27,7 +27,8 @@ figure img {{ max-width: 100%; max-height: 220mm; }}
 figcaption {{ color: #b45309; font-style: italic; margin-bottom: 4pt; }}
 figure svg {{ max-width: 100%; max-height: 220mm; height: auto; }}
 table {{ border-collapse: collapse; margin: 14pt 0; }}
-td, th {{ border: 1px solid #555; padding: 4pt 8pt; text-align: left; }}
+td, th {{ border: 1px solid #555; padding: 4pt 8pt; text-align: start; }}
+table[dir=rtl] td, table[dir=rtl] th {{ text-align: right; }}
 tr {{ break-inside: avoid; }}
 .contents {{ break-after: page; }}
 .contents h2 {{ font-size: 19pt; }}
@@ -44,7 +45,7 @@ tr {{ break-inside: avoid; }}
 .line > div {{ flex: none; }}
 .sheet h1 {{ font-size: 1.4em; margin: 0 0 .3em; line-height: 1.2; }}
 .sheet p, .sheet ul, .sheet ol {{ margin: 0 0 .3em; }}
-.sheet ul, .sheet ol {{ padding-left: 1.5em; }}
+.sheet ul, .sheet ol {{ padding-left: 0; padding-inline-start: 1.5em; }}
 .sheet math {{ font-size: 1em; margin: .4em 0; }}
 .sheet figure {{ margin: 0; }}
 .sheet .drawn svg {{ width: 100%; height: 100%; max-height: none; }}

@@ -1,3 +1,4 @@
+import { isRtl } from "./direction.js";
 import { diagram } from "./board.js";
 import { math } from "./math.js";
 import { sheets } from "./sheet.js";
@@ -166,7 +167,7 @@ function text(doc, box, changed) {
   box.append(writer);
   const quill = new Quill(area, {
     theme: "snow",
-    formats: ["bold", "italic", "underline", "color", "font", "size", "header", "list", "unsure"],
+    formats: ["bold", "italic", "underline", "color", "font", "size", "header", "list", "unsure", "direction"],
     modules: { toolbar: [
       [{ font: [false, ...Object.keys(FONTS)] }, { size: [false, ...SIZES.map((s) => `${s}pt`)] }],
       ["bold", "italic", "underline", { color: [] }],
@@ -174,6 +175,15 @@ function text(doc, box, changed) {
       ["clean"]] },
   });
   quill.setContents(toDelta(doc.text.blocks), "silent");
+  const turn = () => { // Arabic lines start on the right, as soon as they are Arabic
+    let at = 0;
+    for (const line of quill.getLines()) {
+      const rtl = isRtl(line.domNode.textContent);
+      if (rtl !== line.domNode.classList.contains("ql-direction-rtl")) quill.formatLine(at, 1, "direction", rtl && "rtl", "silent");
+      at += line.length();
+    }
+  };
+  turn();
   quill.history.clear();
   quill.on("text-change", (delta, old, source) => {
     if (source === "user") { // a line the user touched counts as checked
@@ -185,6 +195,7 @@ function text(doc, box, changed) {
         if (!op.delete) at += length;
       }
     }
+    turn();
     doc.text.blocks = fromDelta(quill.getContents());
     changed();
   });

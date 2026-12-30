@@ -1,6 +1,7 @@
 """The LaTeX side of a mixed page: text, tables, drawings (TikZ) and charts (pgfplots), all in one file."""
 from itertools import groupby
 
+from paperos.direction import has_rtl, is_rtl, segments, table_is_rtl
 from paperos.exporters import chart as charts
 from paperos.exporters import diagram as diagrams
 from paperos.exporters.text import HEADING
@@ -42,37 +43,63 @@ _PREAMBLE = r"""\documentclass[11pt]{article}
   frame=single, rulecolor=\color{black!20}, backgroundcolor=\color{black!3}}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{6pt}
-\begin{document}
+ARABIC\begin{document}
 
 """
 
 
+# Right-to-left text needs XeLaTeX. Amiri is on Overleaf and in TeX Live; the others are on Windows and Mac computers.
+_ARABIC = r"""\usepackage{polyglossia}
+\setmainlanguage{english}
+\setotherlanguage{arabic}
+\IfFontExistsTF{Amiri}{\newfontfamily\arabicfont[Script=Arabic]{Amiri}}{%
+  \IfFontExistsTF{Arial}{\newfontfamily\arabicfont[Script=Arabic]{Arial}}{\newfontfamily\arabicfont[Script=Arabic]{FreeSerif}}}
+\let\arabicfontsf\arabicfont
+\let\arabicfonttt\arabicfont
+"""
+
+
+def _in_arabic(body: str) -> str:
+    return f"\\begin{{Arabic}}\n{body}\n\\end{{Arabic}}"
+
+
 def document(body: str, margins: str = "margin=2.5cm", exact: bool = False) -> str:
     special = any(ord(c) > 127 and c not in _LATIN for c in body)
-    note = "% This page has characters that pdfLaTeX cannot print. Compile it with XeLaTeX or LuaLaTeX.\n" if special else ""
+    arabic = has_rtl(body)
+    note = "% !TEX program = xelatex\n% This page has Arabic. Compile it with XeLaTeX.\n" if arabic else "% This page has characters that pdfLaTeX cannot print. Compile it with XeLaTeX or LuaLaTeX.\n" if special else ""
     body = "\\pagestyle{empty}\\setlength{\\parskip}{0pt}\n" + body if exact else body
-    return f"{note}{_PREAMBLE.replace('MARGINS', margins)}{body}\n\n\\end{{document}}\n"
+    preamble = _PREAMBLE.replace("MARGINS", margins).replace("ARABIC", _ARABIC if arabic else "")
+    return f"{note}{preamble}{body}\n\n\\end{{document}}\n"
 
 
-def _tex(s: str, keep_edges: bool = False) -> str:
+def _tex(s: str, keep_edges: bool = False, rtl: bool = False) -> str:
+    """`rtl`: the words around it run from right to left."""
     def one(c):
         if c in _SYMBOLS:
             return f"\\{_SYMBOLS[c]}{{}}" if _SYMBOLS[c].startswith("text") else f"$\\{_SYMBOLS[c]}$"
         return _ESCAPES.get(c, c)
     s = " ".join(s.split()) if not keep_edges else (" " if s[:1].isspace() else "") + " ".join(s.split()) + (
         " " if s[-1:].isspace() and s.strip() else "")
-    return "".join(map(one, s))
+    if not rtl and not has_rtl(s):
+        return "".join(map(one, s))
+    out = []
+    for piece, arabic in segments(s, rtl):
+        words = "".join(map(one, piece))
+        core = words.strip()
+        out.append(words if arabic == rtl or not core else words.replace(core, f"\\{'textarabic' if arabic else 'textenglish'}{{{core}}}", 1))
+    return "".join(out)
 
 
 _FAMILY = {"serif": "\\rmfamily", "sans": "\\sffamily", "mono": "\\ttfamily", "hand": "\\sffamily\\itshape"}
 
 
 def _runs(block: Block) -> str:
+    rtl = is_rtl(block.text)
     if not block.runs:
-        return _tex(block.text)
+        return _tex(block.text, rtl=rtl)
     out = []
     for r in block.pieces():
-        body = _tex(r.text, keep_edges=True)
+        body = _tex(r.text, keep_edges=True, rtl=rtl)
         if not body.strip():
             out.append(body)
             continue
@@ -112,8 +139,8 @@ def sized(body: str, width: float, size: float) -> str:
 def text(t: Text, size: float = 0, listed=()) -> str:
     """`listed`: the headings (by identity) that go in the table of contents."""
     out = []
-    for kind, blocks in groupby(t.blocks, lambda b: b.kind):
-        blocks = list(blocks)
+    for (kind, rtl), blocks in groupby(t.blocks, lambda b: (b.kind, is_rtl(b.text))):
+        blocks, start = list(blocks), len(out)
         lines = [_runs(b) for b in blocks]
         if kind == "heading" and listed:
             out += [f"\\section*{{{x}}}" + (f"\\addcontentsline{{toc}}{{section}}{{{x}}}" if id(b) in listed else "")
@@ -127,12 +154,14 @@ def text(t: Text, size: float = 0, listed=()) -> str:
             name = "itemize" if kind == "bullet" else "enumerate"
             tight = [r"\setlength{\itemsep}{0pt}\setlength{\topsep}{0pt}\setlength{\parskip}{0pt}"] if size else []
             out.append("\n".join([f"\\begin{{{name}}}", *tight, *(f"  \\item {x}" for x in lines), f"\\end{{{name}}}"]))
+        if rtl:
+            out[start:] = [_in_arabic("\n\n".join(out[start:]))]
     return "\n\n".join(out)
 
 
 def table(t: Table, wide: float = 0, tall: float = 0, size: float = 0, shares=()) -> str:
     """`wide`, `tall` and `size` in points, when the size on paper is known."""
-    grid = t.grid()
+    grid, rtl = t.grid(), table_is_rtl(t)
     height, width = len(grid), len(grid[0])
     owner = {(r + i, c + j): (r, c, cell) for r, c, cell in t.placed() for i in range(cell.rowspan) for j in range(cell.colspan)}
     longest = [max(4, *(len(row[c]) for row in grid)) for c in range(width)]
@@ -142,25 +171,31 @@ def table(t: Table, wide: float = 0, tall: float = 0, size: float = 0, shares=()
         columns = [f"p{{{0.97 * n / sum(share) - 12 / 455:.3f}\\linewidth}}" if n / sum(share) > 0.06 else "l" for n in share]
     if wide:
         columns = [f"p{{{max(8.0, wide * s - 12.5):.1f}pt}}" for s in shares]
+    side = "r" if rtl else "l"
+    columns = [side if c == "l" else c for c in columns]
     stretch = f"\\renewcommand{{\\arraystretch}}{{{max(1.0, tall / height / (size * 1.25)):.2f}}}\n" if tall else ""
     lines = [f"\\begin{{tabular}}{{|{'|'.join(columns)}|}}", "\\hline"]
     for r in range(height):
         row, c = [], 0
         while c < width:
             top, left, cell = owner.get((r, c), (r, c, None))
-            content = _tex(cell.text) if cell and (top, left) == (r, c) else ""
+            content = _tex(cell.text, rtl=is_rtl(cell.text)) if cell and (top, left) == (r, c) else ""
+            if rtl and content and not is_rtl(cell.text):  # "12,50 DH" is not turned around
+                content = f"\\textenglish{{{_tex(cell.text)}}}"
             if r == 0 and content:
                 content = f"\\textbf{{{content}}}"
             span = cell.colspan if cell else 1
             if cell and cell.rowspan > 1 and top == r:
                 content = f"\\multirow{{{cell.rowspan}}}{{*}}{{{content}}}"
-            row.append(f"\\multicolumn{{{span}}}{{{'|' if c == 0 else ''}l|}}{{{content}}}" if span > 1 else content)
+            row.append(f"\\multicolumn{{{span}}}{{{'|' if c == 0 else ''}{side}|}}{{{content}}}" if span > 1 else content)
             c += span
         lines.append("  " + " & ".join(row) + r" \\")
         # No line through a cell that continues in the next row.
         open_ = [c for c in range(width) if r + 1 < height and (r, c) in owner and owner[r, c] == owner.get((r + 1, c))]
         lines.append("".join(f"\\cline{{{c + 1}-{c + 1}}}" for c in range(width) if c not in open_) if open_ else "\\hline")
     lines.append("\\end{tabular}")
+    if rtl:  # the columns then start on the right
+        lines = [_in_arabic("\n".join(lines))]
     return "\n".join([stretch, *lines]) if wide else "\n".join(["\\begin{center}", *lines, "\\end{center}"])
 
 
