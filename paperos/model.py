@@ -2,7 +2,7 @@
 import re
 from typing import Annotated, Literal, Optional, Union
 
-from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, Field, PositiveFloat, field_validator, model_validator
 
 UNSURE_BELOW = 0.8
 
@@ -234,6 +234,8 @@ class Document(BaseModel):
     code: Optional[Code] = None
     parts: list["Document"] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    sheets: list[tuple[PositiveFloat, PositiveFloat]] = Field(default_factory=list, max_length=100, description="Width and height of each photo")
+    arrange: Literal["paper", "clean"] = Field("paper", description="Sizes and places as on paper, or one part after the other")
     # Only for the parts of a mixed page:
     box: Optional[Box] = None
     color: Optional[Str] = Field(None, description="Colour of the ink, when it was recognised")

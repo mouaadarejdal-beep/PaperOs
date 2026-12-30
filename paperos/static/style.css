@@ -310,3 +310,17 @@ math-field { display: block; width: 100%; font-size: 24px; padding: 8px 10px; bo
 math-field::part(menu-toggle) { display: none; }
 .unsure math-field { background: transparent; }
 .tools { flex-wrap: wrap; }
+/* The page as it will come out (sheet.js) */
+.sheets-view { margin-bottom: 18px; }
+.sheets-view .tools { align-items: center; margin: 0 0 10px; }
+.sheets-view .hint { margin: 0; }
+.pages { display: grid; gap: 14px; }
+.paper-sheet { position: relative; overflow: hidden; background: #fff; border-radius: 6px; box-shadow: 0 0 0 1px var(--rule), var(--shadow); aspect-ratio: 210 / 297; }
+.paper-sheet iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
+.layer { position: absolute; inset: 0; }
+.spot { position: absolute; border-radius: 4px; cursor: grab; touch-action: none; transition: box-shadow .15s; }
+.spot:hover, .spot.active { box-shadow: 0 0 0 2px #5b3df5; background: #5b3df50f; }
+.spot.active { cursor: grabbing; z-index: 2; }
+.spot i { position: absolute; right: -6px; bottom: -6px; width: 16px; height: 16px; border-radius: 50%; border: 2px solid #fff; background: #5b3df5; cursor: nwse-resize; opacity: 0; }
+.spot:hover i, .spot.active i { opacity: 1; }
+@media (hover: none) { .spot i { opacity: .7; } }

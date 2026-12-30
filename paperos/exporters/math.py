@@ -12,6 +12,9 @@ from paperos.latex import clean_latex, problem_with, to_mathml
 from paperos.model import Math
 
 
+W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+
+
 def formulas(math: Math) -> list[str]:
     out = []
     for i, equation in enumerate(math.equations, 1):
@@ -45,10 +48,16 @@ def to_docx(math: Math, path: Path) -> None:
     doc.save(str(path))
 
 
-def add_to(doc, math: Math) -> None:
+def add_to(doc, math: Math, size: float = 0) -> None:
     for latex in formulas(math):
         block = etree.SubElement(doc.add_paragraph()._p, f"{{{M}}}oMathPara", nsmap={"m": M})
         block.append(to_omml(latex))
+        if size:
+            for run in block.iter(f"{{{M}}}r"):
+                look = etree.Element(f"{{{W}}}rPr", nsmap={"w": W})
+                etree.SubElement(look, f"{{{W}}}rFonts", {f"{{{W}}}ascii": "Cambria Math", f"{{{W}}}hAnsi": "Cambria Math"})
+                etree.SubElement(look, f"{{{W}}}sz", {f"{{{W}}}val": str(round(size * 2))})
+                run.insert(len(run) - 1, look)  # after m:rPr, before the text
 
 
 _A = "http://schemas.openxmlformats.org/drawingml/2006/main"

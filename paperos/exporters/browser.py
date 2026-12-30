@@ -29,6 +29,25 @@ figure svg {{ max-width: 100%; max-height: 220mm; height: auto; }}
 table {{ border-collapse: collapse; margin: 14pt 0; }}
 td, th {{ border: 1px solid #555; padding: 4pt 8pt; text-align: left; }}
 tr {{ break-inside: avoid; }}
+/* One sheet per photo, with the sizes of the paper (paper.py). */
+@page tall {{ size: A4 portrait; margin: 10mm; }}
+@page wide {{ size: A4 landscape; margin: 10mm; }}
+.sheet {{ page: tall; line-height: 1.3; }}
+.sheet.wide {{ page: wide; }}
+.sheet + .sheet {{ break-before: page; }}
+.line {{ display: flex; align-items: flex-start; }}
+.line > div {{ flex: none; }}
+.sheet h1 {{ font-size: 1.4em; margin: 0 0 .3em; line-height: 1.2; }}
+.sheet p, .sheet ul, .sheet ol {{ margin: 0 0 .3em; }}
+.sheet ul, .sheet ol {{ padding-left: 1.5em; }}
+.sheet math {{ font-size: 1em; margin: .4em 0; }}
+.sheet figure {{ margin: 0; }}
+.sheet .drawn svg {{ width: 100%; height: 100%; max-height: none; }}
+.sheet img {{ display: block; max-height: none; }}
+.sheet table {{ width: 100%; margin: 0; }}
+.sheet td, .sheet th {{ padding: 0 .5em; }}
+.sheet pre {{ margin: 0; }}
+@media screen {{ .sheet {{ box-sizing: border-box; width: 210mm; min-height: 297mm; padding: 10mm; }} .sheet.wide {{ width: 297mm; min-height: 210mm; }} }}
 </style></head><body>{body}</body></html>"""
 
 
@@ -40,9 +59,13 @@ def find_browser() -> Optional[str]:
     return next((found for found in map(shutil.which, _NAMES) if found), None)
 
 
+def as_page(body: str, title: str = "PaperOS") -> str:
+    return _PAGE.format(title=title, body=body)
+
+
 def write_pdf(body: str, path: Path, title: str = "PaperOS") -> None:
     browser = find_browser()
-    page = _PAGE.format(title=title, body=body)
+    page = as_page(body, title)
     if not browser:
         raise PrintPage("PDF needs Microsoft Edge or Chrome on this computer. Download Word and save it as PDF from there.", page)
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:

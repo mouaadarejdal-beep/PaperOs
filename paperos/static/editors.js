@@ -1,5 +1,6 @@
 import { diagram } from "./board.js";
 import { math } from "./math.js";
+import { sheets } from "./sheet.js";
 import { table } from "./table.js";
 
 // One editor per document type. Each shows `doc` in `box`, writes corrections straight
@@ -263,7 +264,9 @@ function cutOut({ x, y, w, h }, page = 0) {
 }
 
 // Every part keeps its own editor and its own downloads.
-function mixed(doc, box, changed, partDownloads) {
+function mixed(doc, box, tellApp, partDownloads) {
+  let page = null;
+  const changed = () => { tellApp(); page?.refresh(); };
   const sections = doc.parts.map((part) => {
     const title = make("h2");
     const content = make("div", { className: "content" });
@@ -294,15 +297,25 @@ function mixed(doc, box, changed, partDownloads) {
     showKept();
     return { part, section, title };
   });
+  const list = make("div");
+  if (doc.sheets?.length && doc.parts.some((p) => p.box)) {
+    page = sheets(doc, tellApp, NAMES);
+    page.box.addEventListener("moved", arrange);
+    page.box.addEventListener("pick", ({ detail }) => sections.find((s) => s.part === detail)?.section
+      .scrollIntoView({ behavior: "smooth", block: "center" }));
+    box.append(page.box);
+  }
+  box.append(list);
   function move(part, step) {
     const from = doc.parts.indexOf(part), to = from + step;
     if (to < 0 || to >= doc.parts.length) return;
     doc.parts.splice(to, 0, ...doc.parts.splice(from, 1));
     part.beside = false; // from now on the order counts, not the place on paper
     arrange();
+    changed();
   }
   function arrange() {
-    box.replaceChildren(...doc.parts.map((part, i) => {
+    list.replaceChildren(...doc.parts.map((part, i) => {
       const { section, title } = sections.find((s) => s.part === part);
       const photos = new Set(doc.parts.map((p) => p.page || 0)).size;
       title.textContent = `${i + 1}. ${NAMES[part.type]}${photos > 1 ? ` \u00b7 photo ${(part.page || 0) + 1}` : ""}`;

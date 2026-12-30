@@ -5,7 +5,7 @@ from typing import Optional
 from PIL import Image
 
 from paperos.cleanup import DETAIL_SIDE, clean_image, find_tilt, load, straighten, whiteboard
-from paperos.model import UNSURE_BELOW, Document
+from paperos.model import UNSURE_BELOW, Box, Document
 from paperos.reader import ReaderError, get_reader
 from paperos.scan import scan
 
@@ -37,10 +37,20 @@ def read_photos(sources: list, kind: Optional[str] = None) -> tuple[list[Image.I
         if document.type == "mixed":
             parts += [p.model_copy(update={"page": page}) for p in document.parts]
         else:
-            parts.append(document.model_copy(update={"warnings": [], "page": page}))
+            parts.append(document.model_copy(update={"warnings": [], "page": page, "box": _place(document)}))
     if not parts:
         raise problem or ReaderError("None of the photos could be read.")
-    return images, Document(type="mixed", parts=parts, warnings=warnings)
+    return images, Document(type="mixed", parts=parts, warnings=warnings, sheets=[i.size for i in images])
+
+
+def _place(document: Document) -> Optional[Box]:
+    """Where a photo's only part is. Diagrams know the places of their shapes; for the rest it is not measured."""
+    d = document.diagram
+    if not d or not d.nodes:
+        return None
+    left, top = max(0, min(n.x for n in d.nodes) / d.width), max(0, min(n.y for n in d.nodes) / d.height)
+    right, bottom = min(1, max(n.x + n.w for n in d.nodes) / d.width), min(1, max(n.y + n.h for n in d.nodes) / d.height)
+    return Box(x=left, y=top, w=right - left, h=bottom - top) if right > left and bottom > top else None
 
 
 def upright(image: Image.Image, turns: int) -> Image.Image:
@@ -83,6 +93,8 @@ def read_photo(source, kind: Optional[str] = None) -> tuple[Image.Image, Documen
     document.parts = [p for p in document.parts if not p.is_empty()]
     if len(document.parts) == 1 and document.parts[0].show == "reading":  # not mixed after all
         document = document.parts[0].model_copy(update={"warnings": document.warnings, "box": None, "color": None})
+    if document.type == "mixed":
+        document.sheets = [image.size]
     if document.is_empty():
         raise ReaderError(f"No {"content" if document.type == "mixed" else document.type} found in this image. Try a closer, sharper photo or pick another type.")
     return image, document

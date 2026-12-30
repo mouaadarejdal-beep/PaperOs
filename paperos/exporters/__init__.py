@@ -60,4 +60,5 @@ PREVIEWS: dict[str, Callable[[Document], str]] = {
     "diagram": lambda d: diagram.svg_text(d.diagram),
     "math": lambda d: math.preview(d.math),
     "chart": lambda d: chart.to_svg_text(d.chart),
+    "mixed": page.preview,
 }

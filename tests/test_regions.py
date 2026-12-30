@@ -176,7 +176,7 @@ def test_faraday_pdf(gemini, tmp_path):
     gemini(FARADAY, lambda kind, size: shapes([("c", "", "rectangle", [20, 20, 980, 980])]))
     _, doc = read_photo(faraday_photo())
     pdf = PdfReader(save(doc, tmp_path, "pdf"))
-    text = " ".join(p.extract_text() for p in pdf.pages)
+    text = " ".join(" ".join(p.extract_text() for p in pdf.pages).split())
     assert "Loi de Faraday" in text and "could not read" in text and sum(len(p.images) for p in pdf.pages) == 2
     assert len(pdf.pages) == 1  # side by side, like on paper
 

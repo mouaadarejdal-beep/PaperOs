@@ -3,6 +3,7 @@ from itertools import groupby
 
 from paperos.exporters import chart as charts
 from paperos.exporters import diagram as diagrams
+from paperos.exporters.text import HEADING
 from paperos.model import Block, Chart, Diagram, Table, Text
 
 _ESCAPES = {"\\": r"\textbackslash{}", "{": r"\{", "}": r"\}", "$": r"\$", "&": r"\&", "#": r"\#", "%": r"\%", "_": r"\_",
@@ -19,7 +20,8 @@ _SYMBOLS |= {"→": "rightarrow", "←": "leftarrow", "↔": "leftrightarrow", "
 _LATIN = {chr(c) for c in range(0xA1, 0x180)} - {"\u00ad"} | set("–—‘’“”„…•€")
 
 _PREAMBLE = r"""\documentclass[11pt]{article}
-\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage[a4paper,MARGINS]{geometry}
+\usepackage{pdflscape}
 \usepackage{iftex}
 \ifPDFTeX
   \usepackage[T1]{fontenc}
@@ -45,10 +47,11 @@ _PREAMBLE = r"""\documentclass[11pt]{article}
 """
 
 
-def document(body: str) -> str:
+def document(body: str, margins: str = "margin=2.5cm", exact: bool = False) -> str:
     special = any(ord(c) > 127 and c not in _LATIN for c in body)
     note = "% This page has characters that pdfLaTeX cannot print. Compile it with XeLaTeX or LuaLaTeX.\n" if special else ""
-    return f"{note}{_PREAMBLE}{body}\n\n\\end{{document}}\n"
+    body = "\\pagestyle{empty}\\setlength{\\parskip}{0pt}\n" + body if exact else body
+    return f"{note}{_PREAMBLE.replace('MARGINS', margins)}{body}\n\n\\end{{document}}\n"
 
 
 def _tex(s: str, keep_edges: bool = False) -> str:
@@ -96,21 +99,34 @@ def side_by_side(columns: list[tuple[float, str]]) -> str:
     return "\\hfill\n".join(boxes)
 
 
-def text(t: Text) -> str:
+def column(before: float, width: float, body: str) -> str:
+    """One column of a line, in mm. Its top is at the top of the line."""
+    return f"\\hspace*{{{before:.1f}mm}}\\begin{{minipage}}[t]{{{width:.1f}mm}}\\vspace{{0pt}}\n{body}\n\\end{{minipage}}"
+
+
+def sized(body: str, width: float, size: float) -> str:
+    return (f"\\begin{{minipage}}{{{width:.1f}mm}}\\setlength{{\\parskip}}{{{size * 0.3:.1f}pt}}"
+            f"\\fontsize{{{size:.1f}}}{{{size * 1.25:.1f}}}\\selectfont\n{body}\n\\end{{minipage}}\\par")
+
+
+def text(t: Text, size: float = 0) -> str:
     out = []
     for kind, blocks in groupby(t.blocks, lambda b: b.kind):
         lines = [_runs(b) for b in blocks]
         if kind == "heading":
-            out += [f"\\section*{{{x}}}" for x in lines]
+            out += [f"{{\\fontsize{{{size * HEADING:.1f}}}{{{size * HEADING * 1.2:.1f}}}\\selectfont\\bfseries {x}\\par}}" if size
+                    else f"\\section*{{{x}}}" for x in lines]
         elif kind == "paragraph":
             out += lines
         else:
             name = "itemize" if kind == "bullet" else "enumerate"
-            out.append("\n".join([f"\\begin{{{name}}}", *(f"  \\item {x}" for x in lines), f"\\end{{{name}}}"]))
+            tight = [r"\setlength{\itemsep}{0pt}\setlength{\topsep}{0pt}\setlength{\parskip}{0pt}"] if size else []
+            out.append("\n".join([f"\\begin{{{name}}}", *tight, *(f"  \\item {x}" for x in lines), f"\\end{{{name}}}"]))
     return "\n\n".join(out)
 
 
-def table(t: Table) -> str:
+def table(t: Table, wide: float = 0, tall: float = 0, size: float = 0, shares=()) -> str:
+    """`wide`, `tall` and `size` in points, when the size on paper is known."""
     grid = t.grid()
     height, width = len(grid), len(grid[0])
     owner = {(r + i, c + j): (r, c, cell) for r, c, cell in t.placed() for i in range(cell.rowspan) for j in range(cell.colspan)}
@@ -119,6 +135,9 @@ def table(t: Table) -> str:
     if sum(longest) > 70:  # too wide for the paper: let the cells wrap
         share = [min(n, 40) for n in longest]
         columns = [f"p{{{0.97 * n / sum(share) - 12 / 455:.3f}\\linewidth}}" if n / sum(share) > 0.06 else "l" for n in share]
+    if wide:
+        columns = [f"p{{{max(8.0, wide * s - 12.5):.1f}pt}}" for s in shares]
+    stretch = f"\\renewcommand{{\\arraystretch}}{{{max(1.0, tall / height / (size * 1.25)):.2f}}}\n" if tall else ""
     lines = [f"\\begin{{tabular}}{{|{'|'.join(columns)}|}}", "\\hline"]
     for r in range(height):
         row, c = [], 0
@@ -134,9 +153,10 @@ def table(t: Table) -> str:
             c += span
         lines.append("  " + " & ".join(row) + r" \\")
         # No line through a cell that continues in the next row.
-        open_ = [c for c in range(width) if r + 1 < height and (r, c) in owner and owner[r, c] is owner.get((r + 1, c))]
+        open_ = [c for c in range(width) if r + 1 < height and (r, c) in owner and owner[r, c] == owner.get((r + 1, c))]
         lines.append("".join(f"\\cline{{{c + 1}-{c + 1}}}" for c in range(width) if c not in open_) if open_ else "\\hline")
-    return "\\begin{center}\n" + "\n".join([*lines, "\\end{tabular}"]) + "\n\\end{center}"
+    lines.append("\\end{tabular}")
+    return "\n".join([stretch, *lines]) if wide else "\n".join(["\\begin{center}", *lines, "\\end{center}"])
 
 
 def _color(color) -> str:
@@ -174,23 +194,27 @@ class _Canvas:
         self.parts.append(f"\\node[text={_color(color)},anchor=base,inner sep=0pt] at ({x:.1f},{y:.1f}) {{{_tex(line)}}};")
 
 
-def diagram(d: Diagram, width: float = 450) -> str:
+def diagram(d: Diagram, width: float = 450, exact: bool = False) -> str:
     x0, y0, x1, y1 = diagrams.bounds(d)
     scale = min(0.6, width / (x1 - x0), 620 / (y1 - y0))
+    if exact:
+        scale = width / (x1 - x0)
     canvas = _Canvas(scale)
     diagrams.draw(d, canvas)
     size = diagrams.FONT_SIZE * scale
-    return (f"\\begin{{center}}\n\\definecolor{{ink}}{{HTML}}{{{diagrams.INK[1:].upper()}}}\n"
+    drawing = (f"\\definecolor{{ink}}{{HTML}}{{{diagrams.INK[1:].upper()}}}\n"
             f"\\begin{{tikzpicture}}[x={scale:.3f}pt,y=-{scale:.3f}pt,font=\\fontsize{{{size:.1f}}}{{{size * 1.2:.1f}}}\\selectfont]\n"
-            + "\n".join(canvas.parts) + "\n\\end{tikzpicture}\n\\end{center}")
+               + "\n".join(canvas.parts) + "\n\\end{tikzpicture}")
+    return drawing if exact else f"\\begin{{center}}\n{drawing}\n\\end{{center}}"
 
 
-def chart(c: Chart) -> str:
+def chart(c: Chart, wide: float = 0, tall: float = 0) -> str:
     rows = charts.rows(c)[1:]
     ticks = ",".join(str(i) for i in range(len(rows)))
-    options = ["width=0.85\\linewidth", "height=7cm", f"title={{{_tex(c.title)}}}", f"xlabel={{{_tex(c.x_label)}}}",
+    size = [f"width={wide:.0f}pt", f"height={tall:.0f}pt"] if wide else ["width=0.85\\linewidth", "height=7cm"]
+    options = [*size, f"title={{{_tex(c.title)}}}", f"xlabel={{{_tex(c.x_label)}}}",
                f"ylabel={{{_tex(c.y_label)}}}", f"xtick={{{ticks}}}",
-               "xticklabels={" + ",".join(f"{{{_tex(str(r[0]))}}}" for r in rows) + "}", "legend style={at={(0.5,-0.28)},anchor=north,legend columns=-1}"]
+               "xticklabels={" + ",".join(f"{{{_tex(str(r[0]))}}}" for r in rows) + "}", "legend pos=north east" if wide else "legend style={at={(0.5,-0.28)},anchor=north,legend columns=-1}"]
     if c.kind == "bar":
         options += ["ybar", "ymin=0" if all((v or 0) >= 0 for r in rows for v in r[1:]) else "", "enlarge x limits=0.2",
                     f"bar width={min(24, 220 / max(1, len(rows) * len(c.series))):.0f}pt"]
@@ -201,5 +225,6 @@ def chart(c: Chart) -> str:
                      else f"\\addplot coordinates {{{points}}};")
         if len(c.series) > 1:
             lines.append(f"\\addlegendentry{{{_tex(name)}}}")
-    return ("\\begin{center}\n\\begin{tikzpicture}\n\\begin{axis}[\n  " + ",\n  ".join(filter(None, options)) + "]\n"
-            + "\n".join(lines) + "\n\\end{axis}\n\\end{tikzpicture}\n\\end{center}")
+    drawing = ("\\begin{tikzpicture}\n\\begin{axis}[\n  " + ",\n  ".join(filter(None, options)) + "]\n"
+            + "\n".join(lines) + "\n\\end{axis}\n\\end{tikzpicture}")
+    return drawing if wide else f"\\begin{{center}}\n{drawing}\n\\end{{center}}"

@@ -134,7 +134,12 @@ def read_drawio(file: Drawio):
 def preview(document: Document):
     if document.type not in PREVIEWS or document.is_empty():
         raise HTTPException(404, "Nothing to show yet.")
-    return Response(PREVIEWS[document.type](document), media_type="application/xml")
+    try:
+        shown = PREVIEWS[document.type](document)
+    except ExportError as e:
+        raise HTTPException(422, str(e))
+    return Response(shown, media_type="text/html" if document.type == "mixed" else "application/xml",
+                    headers={"Content-Security-Policy": "sandbox"} if document.type == "mixed" else None)
 
 
 app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True))

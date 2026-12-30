@@ -4,6 +4,7 @@ from pathlib import Path
 from paperos.exporters.fonts import FAMILIES
 from paperos.model import Block, Text
 
+HEADING = 1.4  # headings are this much larger than the text
 _STYLES = {"heading": "Heading 1", "paragraph": "Normal", "bullet": "List Bullet", "number": "List Number"}
 
 
@@ -15,11 +16,17 @@ def to_docx(text: Text, path: Path) -> None:
     doc.save(str(path))
 
 
-def add_to(doc, text: Text) -> None:
+def add_to(doc, text: Text, size: float = 0) -> None:
+    """`size` in points; 0 keeps the sizes of Word's styles."""
+    from docx.shared import Pt
+
     last, numbering = None, None
     for block in text.blocks:
         paragraph = doc.add_paragraph(style=_STYLES[block.kind])
-        _add_runs(paragraph, block)
+        _add_runs(paragraph, block, size * (HEADING if block.kind == "heading" else 1))
+        if size:
+            look = paragraph.paragraph_format
+            look.space_before, look.space_after, look.line_spacing = Pt(0), Pt(size * 0.3), 1.05
         if block.kind == "number":
             if last != "number":
                 numbering = _new_numbering(doc)
@@ -29,7 +36,7 @@ def add_to(doc, text: Text) -> None:
         last = block.kind
 
 
-def _add_runs(paragraph, block: Block) -> None:
+def _add_runs(paragraph, block: Block, size: float = 0) -> None:
     from docx.shared import Pt, RGBColor
 
     for piece in block.pieces():
@@ -37,12 +44,12 @@ def _add_runs(paragraph, block: Block) -> None:
         run.bold = piece.bold or None
         run.italic = piece.italic or None
         run.underline = piece.underline or None
-        if piece.color:
-            run.font.color.rgb = RGBColor.from_string(piece.color[1:].upper())
+        if piece.color or size:  # headings are blue in Word's own style, not on paper
+            run.font.color.rgb = RGBColor.from_string((piece.color or "#000000")[1:].upper())
         if piece.font:
             run.font.name = FAMILIES[piece.font]
-        if piece.size:
-            run.font.size = Pt(piece.size)
+        if piece.size or size:
+            run.font.size = Pt(piece.size or round(size * 2) / 2)
 
 
 def _new_numbering(doc) -> int:
