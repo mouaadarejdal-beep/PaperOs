@@ -23,7 +23,8 @@ export function openDrawio(diagram, done) {
   bar.append(message, close);
   const box = Object.assign(document.createElement("div"), { className: "drawio" });
   box.append(bar, frame);
-  const end = () => { removeEventListener("message", hear); box.remove(); };
+  const slow = setTimeout(() => { message.textContent = "draw.io is not answering. Close this and use \u201cOpen in draw.io\u201d under the diagram instead."; }, 25_000);
+  const end = () => { clearTimeout(slow); removeEventListener("message", hear); box.remove(); };
   const say = (what) => frame.contentWindow.postMessage(JSON.stringify(what), EDITOR);
   async function hear(event) {
     if (event.origin !== EDITOR || event.source !== frame.contentWindow) return;
@@ -31,6 +32,7 @@ export function openDrawio(diagram, done) {
     try { news = JSON.parse(event.data); } catch { return; }
     try {
       if (news.event === "init") {
+        clearTimeout(slow);
         say({ action: "load", xml: await toXml(diagram), title: "PaperOS" });
         message.textContent = "Save & Exit brings your changes back.";
       } else if (news.event === "save") {
