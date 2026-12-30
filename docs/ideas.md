@@ -15,6 +15,12 @@ Add one line per idea, newest first: `- YYYY-MM-DD: the idea, and why it helps`
 - 2026-12-30: **Arabic and French:** read Arabic and French handwriting well, and lay Arabic out from right to left in the editor and in every file.
 - 2026-12-30: **Learn from corrections:** what a user fixes becomes a test case, so we can measure whether PaperOS gets more accurate. Ask the user first: today the app promises that photos are never stored.
 - 2026-12-30: **Whole notebook:** drop many pages and get one clean document with headings and a table of contents. Today up to 10 photos can be joined, without a table of contents.
+- 2026-12-30: **Easier editing:** make mistakes quick to fix by hand. Keep it simple: one tool for each job, and no extra buttons.
+  - Diagrams: the draw.io editor inside PaperOS (its embed mode). Goes with "Open in draw.io".
+  - Tables: edit like a small spreadsheet, with columns as well as rows (Tabulator). Today only rows can be added or deleted.
+  - Equations: edit them as they look, without typing LaTeX (MathLive).
+  - Moving and resizing: drag the parts of a page and change their size (interact.js). Goes with "Same sizes as the paper".
+  - Text and code: keep the editors we have, they are already good.
 
 ## Suggested, not started
 
