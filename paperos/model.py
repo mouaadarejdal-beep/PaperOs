@@ -82,6 +82,7 @@ class Edge(BaseModel):
     confidence: float = 1.0
     color: Color = None
     dashed: bool = False
+    via: list[tuple[float, float]] = Field(default_factory=list, max_length=8, description="Points a curved line goes through")
 
 
 class Diagram(BaseModel):

@@ -5,7 +5,7 @@ from typing import Optional
 from PIL import Image
 
 from paperos.cleanup import DETAIL_SIDE, clean_image, find_tilt, load, straighten, whiteboard
-from paperos.model import Document
+from paperos.model import UNSURE_BELOW, Document
 from paperos.reader import ReaderError, get_reader
 from paperos.scan import scan
 
@@ -48,6 +48,12 @@ def upright(image: Image.Image, turns: int) -> Image.Image:
     return image.transpose(_TURNS[turns % 4]) if turns % 4 else image
 
 
+def _confused(document: Document) -> bool:
+    """Do the two reads, or the reader and the ink, disagree on a large part of the diagram?"""
+    items = [*document.diagram.nodes, *document.diagram.edges]
+    return sum(i.confidence < UNSURE_BELOW for i in items) >= max(3, 0.3 * len(items))
+
+
 def read_photo(source, kind: Optional[str] = None) -> tuple[Image.Image, Document]:
     reader = get_reader()
     photo = load(source)
@@ -61,14 +67,19 @@ def read_photo(source, kind: Optional[str] = None) -> tuple[Image.Image, Documen
         image = whiteboard(image)
     tilt = find_tilt(image)
     image = straighten(image, tilt)
-    kind = kind or look.type
-    if kind == "mixed":
+    chosen, kind = kind, kind or look.type
+
+    def read_mixed() -> Document:
         detail = straighten(upright(clean_image(source, DETAIL_SIDE), look.turns), tilt)  # the same view, sharper
         if look.whiteboard:
             detail = whiteboard(detail)
-        document = reader.read(image, kind, detail)
-    else:
-        document = reader.read(image, kind)
+        return reader.read(image, "mixed", detail)
+
+    document = read_mixed() if kind == "mixed" else reader.read(image, kind)
+    if document.diagram and not chosen and _confused(document) and reader.drawings(image) > 1:
+        apart = read_mixed()  # separate drawings that were read as one: read each of them from close by
+        if sum(p.diagram is not None for p in apart.parts) > 1:
+            document, kind = apart, "mixed"
     document.parts = [p for p in document.parts if not p.is_empty()]
     if len(document.parts) == 1 and document.parts[0].show == "reading":  # not mixed after all
         document = document.parts[0].model_copy(update={"warnings": document.warnings, "box": None, "color": None})

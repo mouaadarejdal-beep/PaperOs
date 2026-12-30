@@ -10,6 +10,7 @@ from typing import Optional
 
 from PIL import Image
 
+from paperos import ink
 from paperos.latex import canonical
 from paperos.model import LANGUAGES, Chart, Code, Diagram, Document, Look, Math, Node, Table, Text
 from paperos.reader import Reader, ReaderError
@@ -38,6 +39,10 @@ class CheckedReader:
             except ReaderError:
                 pass
         return []  # the two reads also say where things are, only less precisely
+
+    def drawings(self, image: Image.Image) -> int:
+        """How many separate drawings are on the page."""
+        return sum(f.type in ("diagram", "chart", "image") for f in self._find(image))
 
     def read(self, image: Image.Image, kind: str, detail: Optional[Image.Image] = None) -> Document:
         """`detail` is a sharper copy of the image, to zoom in on the regions of a mixed page."""
@@ -70,6 +75,8 @@ class CheckedReader:
             combine(best, docs[1] if len(docs) > 1 else None, detail or image, getattr(reader, "zoom", reader.read), found)
         elif len(docs) > 1:
             best = _compare(*docs)
+        if best.diagram:
+            ink.check(best, image)
         for part in best.parts or [best]:
             wrong = check_totals(part.table) if part.table else None
             if wrong:

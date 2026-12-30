@@ -1,3 +1,4 @@
+import { drawioLink } from "./drawio.js";
 import { editors } from "./editors.js";
 
 const $ = (selector) => document.querySelector(selector);
@@ -107,7 +108,7 @@ function showPhotos(images) {
 }
 
 function downloads(formats, getDocument, suffix = () => "") {
-  return formats.map(({ id, label }) => {
+  const buttons = formats.map(({ id, label }) => {
     const button = document.createElement("button");
     button.type = "button";
     button.dataset.format = id;
@@ -115,6 +116,27 @@ function downloads(formats, getDocument, suffix = () => "") {
     button.onclick = () => save(getDocument(), id, button, suffix());
     return button;
   });
+  return formats.some((f) => f.id === "drawio") ? [...buttons, openInDrawio(getDocument)] : buttons;
+}
+
+function openInDrawio(getDocument) {
+  const button = Object.assign(document.createElement("button"), { type: "button", className: "drawio-open",
+    textContent: "Open in draw.io", title: "Opens the diagram at app.diagrams.net in a new tab, ready to edit" });
+  button.dataset.format = "open-drawio";
+  button.onclick = async () => {
+    showError();
+    const tab = open("", "_blank"); // now, while the click still allows it
+    if (tab) tab.opener = null;
+    try {
+      const link = await drawioLink(getDocument().diagram);
+      if (tab) tab.location.replace(link);
+      else showError("Your browser blocked the new tab. Allow pop-ups for PaperOS and try again.");
+    } catch (error) {
+      tab?.close();
+      showError(error.message);
+    }
+  };
+  return button;
 }
 
 function showDocument(formats, partFormats) {

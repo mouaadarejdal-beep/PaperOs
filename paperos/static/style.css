@@ -297,3 +297,9 @@ button.overleaf { border-color: #138a36; color: #138a36; font-weight: 600; }
 button.overleaf::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 50%; background: #138a36; }
 figure.several { display: grid; gap: 12px; max-height: calc(100vh - 120px); overflow-y: auto; }
 figure.several img { max-height: none; }
+button.drawio-open { border-color: #d9730d; color: #a8550a; font-weight: 600; }
+.board .corner button:first-child { width: auto; padding: 0 10px; font-size: 13px; font-weight: 600; }
+.drawio { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: var(--sheet); }
+.drawio iframe { flex: 1; border: 0; }
+.drawio-bar { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--rule); }
+.drawio-bar p { margin: 0 auto 0 0; }

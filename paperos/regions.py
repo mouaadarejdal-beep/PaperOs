@@ -7,6 +7,7 @@ from typing import Callable, Optional
 
 from PIL import Image
 
+from paperos import ink
 from paperos.layout import inside, overlap
 from paperos.model import UNSURE_BELOW, Box, Diagram, Document, Text
 from paperos.reader import ReaderError
@@ -69,7 +70,11 @@ def combine(page: Document, other: Optional[Document], photo: Image.Image, zoom:
                 pass  # the first reading stays
     for p in mine:
         if p.type in DRAWN:
-            _settle(p, closer.get(id(p)), _partner(p, theirs), bool(other), photo)
+            near = closer.get(id(p))
+            _settle(p, near, _partner(p, theirs), bool(other), photo)
+            if p.diagram and not p.is_empty():
+                from_close = near and near.diagram and near.diagram.nodes
+                ink.check(p, _crop(photo, p.box) if from_close else photo)
 
 
 def _partner(part: Document, theirs: list[Document]) -> Optional[Document]:

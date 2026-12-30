@@ -1,5 +1,7 @@
 // The diagram editor: a whiteboard drawn with JointJS (vendor/joint). The diagram in the middle JSON stays the only
 // source of truth: every change is written into `doc.diagram`, and the board is drawn again from it.
+import { openDrawio } from "./drawio.js";
+
 const UNSURE_BELOW = 0.8;
 const INK = "#1b2040";
 const FONT = "Segoe UI, Arial, sans-serif";
@@ -77,6 +79,7 @@ function link(e, i) {
     id: `e:${i}`, source: { id: `n:${e.source}` }, target: { id: `n:${e.target}` },
     attrs: { line: { stroke: color, strokeWidth: 1.5, strokeDasharray: e.dashed ? "8 5" : null,
       targetMarker: e.arrow === "none" ? { type: "path", d: "" } : head, sourceMarker: e.arrow === "both" ? head : { type: "path", d: "" } } },
+    vertices: (e.via || []).map(([x, y]) => ({ x, y })), connector: { name: e.via?.length ? "smooth" : "straight" },
     labels: e.label ? [{ attrs: { text: { text: e.label, fill: color, fontSize: 15, fontFamily: FONT }, rect: { fill: "#ffffff" } } }] : [],
   });
 }
@@ -158,6 +161,11 @@ export function diagram(doc, box, changed) {
     const n = !drawing && cell.isElement() && nodeOf(cell);
     if (!n) return;
     Object.assign(n, cell.position(), { w: cell.size().width, h: cell.size().height });
+    d.edges.forEach((e, i) => { // the curve was drawn for the old place
+      if (!e.via?.length || (e.source !== n.id && e.target !== n.id)) return;
+      e.via = [];
+      graph.getCell(`e:${i}`)?.vertices([]);
+    });
     moved = true;
   });
   addEventListener("pointerup", () => {
@@ -170,8 +178,8 @@ export function diagram(doc, box, changed) {
     if (!source || !target) return;
     const ends = { source: source.slice(2), target: target.slice(2) };
     const known = String(cell.id).startsWith("e:") ? edgeOf(cell) : null;
-    if (known) Object.assign(known, ends, { confidence: 1 });
-    else d.edges.push({ ...ends, label: "", arrow: "forward", confidence: 1, color: null, dashed: false });
+    if (known) Object.assign(known, ends, { confidence: 1, via: [] });
+    else d.edges.push({ ...ends, label: "", arrow: "forward", confidence: 1, color: null, dashed: false, via: [] });
     selected = { edge: known || d.edges.at(-1) };
     commit();
     setTimeout(draw); // not while JointJS is still handling the drop
@@ -233,7 +241,8 @@ export function diagram(doc, box, changed) {
     dashed.setAttribute("aria-pressed", String(e.dashed));
     context.append(arrow, dashed, label, sep(),
       make("label", {}, "Colour", swatches(LINES, e.color, (color) => update(e, { color }), INK)), sep(),
-      button("\u21c4", "Reverse", () => update(e, { source: e.target, target: e.source })),
+      button("\u21c4", "Reverse", () => update(e, { source: e.target, target: e.source, via: [...(e.via || [])].reverse() })),
+      ...(e.via?.length ? [button("\u2571", "Make it straight", () => update(e, { via: [] }))] : []),
       ...looksRight(e),
       button("\u{1F5D1}", "Delete arrow (Delete key)", remove));
   }
@@ -368,6 +377,16 @@ export function diagram(doc, box, changed) {
     big.title = big.ariaLabel = board.classList.contains("big") ? "Close (Esc)" : "Full screen";
     requestAnimationFrame(fit);
   }
+  // The full draw.io editor over the page. The diagram goes there and back through this browser window only.
+  function editInDrawio() {
+    openDrawio(d, (edited) => {
+      Object.assign(d, edited);
+      selected = null;
+      commit();
+      draw();
+      fit();
+    });
+  }
   const big = button("\u26f6", "Full screen", toggleBig);
 
   board.append(
@@ -375,7 +394,8 @@ export function diagram(doc, box, changed) {
     make("div", { className: "float view" },
       button("\u2212", "Zoom out", () => zoom(1 / 1.2)), zoomText, button("+", "Zoom in", () => zoom(1.2)), sep(),
       button("\u21b6", "Undo (Ctrl+Z)", () => travel(-1)), button("\u21b7", "Redo (Ctrl+Y)", () => travel(1))),
-    make("div", { className: "float corner" }, button("\u2922", "Fit to screen", fit), big),
+    make("div", { className: "float corner" }, button("\u270e draw.io", "Edit in draw.io, here", editInDrawio),
+      button("\u2922", "Fit to screen", fit), big),
     make("p", { className: "help", textContent: "Drag to move \u00b7 drag \u25cf to connect \u00b7 double-click to write" }));
 
   draw();

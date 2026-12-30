@@ -1,8 +1,14 @@
-"""Diagram -> draw.io, SVG, PDF. SVG and PDF share one drawing routine with two canvases."""
+"""Diagram -> draw.io (and back), SVG, PDF. SVG and PDF share one drawing routine with two canvases."""
+import base64
 import io
 import math
+import re
 import xml.etree.ElementTree as ET
+import zlib
+from html import unescape
 from pathlib import Path
+from typing import Optional
+from urllib.parse import unquote
 from xml.sax.saxutils import escape
 
 from paperos.model import Diagram, Edge, Node
@@ -24,6 +30,10 @@ _STYLES = {
 
 
 def to_drawio(d: Diagram, path: Path) -> None:
+    path.write_text(drawio_text(d), "utf-8")
+
+
+def drawio_text(d: Diagram) -> str:
     file = ET.Element("mxfile", host="PaperOS")
     page = ET.SubElement(file, "diagram", id="page-1", name="Page-1")
     graph = ET.SubElement(page, "mxGraphModel", grid="1", gridSize="10", guides="1", connect="1", arrows="1", page="1")
@@ -45,11 +55,114 @@ def to_drawio(d: Diagram, path: Path) -> None:
     for i, e in enumerate(connected(d)):
         style = (f"endArrow={'none' if e.arrow == 'none' else 'classic'};"
                  f"startArrow={'classic' if e.arrow == 'both' else 'none'};"
-                 + (f"strokeColor={e.color};fontColor={e.color};" if e.color else "") + ("dashed=1;" if e.dashed else ""))
+                 + (f"strokeColor={e.color};fontColor={e.color};" if e.color else "") + ("dashed=1;" if e.dashed else "")
+                 + ("curved=1;" if e.via else ""))
         cell = ET.SubElement(root, "mxCell", id=f"e{i}", value=e.label, style=style, edge="1", parent="1",
                              source=ids[e.source], target=ids[e.target])
-        ET.SubElement(cell, "mxGeometry", {"relative": "1", "as": "geometry"})
-    path.write_text(ET.tostring(file, encoding="unicode"), "utf-8")
+        shape = ET.SubElement(cell, "mxGeometry", {"relative": "1", "as": "geometry"})
+        if e.via:
+            points = ET.SubElement(shape, "Array", {"as": "points"})
+            for x, y in e.via:
+                ET.SubElement(points, "mxPoint", x=f"{x:.0f}", y=f"{y:.0f}")
+    return ET.tostring(file, encoding="unicode")
+
+
+class DrawioError(Exception):
+    """A draw.io file PaperOS cannot use, in words for the user."""
+
+
+_FROM_STYLE = (("umlActor", "person"), ("cylinder", "cylinder"), ("rhombus", "diamond"), ("ellipse", "ellipse"), ("text", "text"))
+
+
+def from_drawio(xml: str) -> tuple[Diagram, int]:
+    """A diagram edited in draw.io, and how many lines were left out because an end touches no shape."""
+    if "<!DOCTYPE" in xml or "<!ENTITY" in xml:
+        raise DrawioError("This is not a draw.io diagram.")
+    try:
+        file = ET.fromstring(xml)
+        page = file if file.tag == "mxGraphModel" else file.find(".//mxGraphModel")
+        if page is None:  # draw.io may pack the page: deflate, then base64
+            packed = "".join((file.findtext(".//diagram") or "").split())
+            plain = zlib.decompressobj(-15).decompress(base64.b64decode(packed), 20_000_000)
+            page = ET.fromstring(unquote(plain.decode("utf-8")))
+        cells = {}
+        for item in page.iter():  # shapes with extra data are wrapped: <object id label><mxCell/></object>
+            if item.tag in ("object", "UserObject") and (inner := item.find("mxCell")) is not None:
+                inner.set("id", item.get("id", ""))
+                inner.set("value", item.get("label", ""))
+        for cell in page.iter("mxCell"):
+            cells[cell.get("id")] = cell
+
+        def number(cell, name) -> float:
+            shape = cell.find("mxGeometry")
+            value = float(shape.get(name) or 0) if shape is not None else 0.0
+            return value if math.isfinite(value) else 0.0
+
+        def corner(cell) -> tuple[float, float]:
+            x, y, seen = 0.0, 0.0, set()
+            while cell is not None and cell.get("vertex") == "1" and id(cell) not in seen:  # groups: places are relative
+                seen.add(id(cell))
+                x, y, cell = x + number(cell, "x"), y + number(cell, "y"), cells.get(cell.get("parent"))
+            return x, y
+
+        nodes, edges, labels, lost = [], [], {}, 0
+        for id_, cell in cells.items():
+            parent = cells.get(cell.get("parent"))
+            if parent is not None and parent.get("edge") == "1":  # text dropped on a line
+                labels.setdefault(cell.get("parent"), []).append(_plain(cell))
+            elif cell.get("vertex") == "1" and "group" not in _style(cell):
+                nodes.append(_node_from(id_, cell, *corner(cell), number(cell, "width"), number(cell, "height")))
+        known = {n.id for n in nodes}
+        for id_, cell in cells.items():
+            if cell.get("edge") != "1":
+                continue
+            if cell.get("source") not in known or cell.get("target") not in known:
+                lost += 1
+                continue
+            style = _style(cell)
+            start, end = style.get("startArrow", "none") != "none", style.get("endArrow", "classic") != "none"
+            ends = (cell.get("source"), cell.get("target"))
+            points = [(float(p.get("x") or 0), float(p.get("y") or 0)) for p in cell.findall("mxGeometry/Array/mxPoint")][:8]
+            if start and not end:
+                ends, points = ends[::-1], points[::-1]
+            edges.append(Edge(source=ends[0], target=ends[1], arrow="both" if start and end else "forward" if start or end else "none",
+                              label=" ".join(filter(None, [_plain(cell), *labels.get(id_, [])])), color=_paint(style.get("strokeColor")),
+                              dashed=style.get("dashed") == "1", via=points))
+    except (ET.ParseError, ValueError, zlib.error) as e:
+        raise DrawioError("This draw.io diagram could not be read.") from e
+    if not nodes:
+        raise DrawioError("There are no shapes in this draw.io diagram.")
+    left, top = min(n.x for n in nodes), min(n.y for n in nodes)
+    for n in nodes:
+        n.x, n.y = n.x - left + PAD, n.y - top + PAD
+    for e in edges:
+        e.via = [(x - left + PAD, y - top + PAD) for x, y in e.via]
+    return Diagram(width=max(n.x + n.w for n in nodes) + PAD, height=max(n.y + n.h for n in nodes) + PAD, nodes=nodes, edges=edges), lost
+
+
+def _style(cell) -> dict:
+    return dict((part.split("=", 1) + [""])[:2] for part in (cell.get("style") or "").split(";") if part)
+
+
+def _plain(cell) -> str:
+    text = cell.get("value") or ""
+    if _style(cell).get("html") == "1":
+        text = unescape(re.sub(r"<[^>]*>", "", re.sub(r"<(br|/div|/p)[^>]*>", "\n", text, flags=re.I)))
+    return text.replace("\xa0", " ").strip()
+
+
+def _paint(value) -> Optional[str]:
+    return value.lower() if value and re.fullmatch(r"#[0-9a-fA-F]{6}", value) else None
+
+
+def _node_from(id_: str, cell, x: float, y: float, w: float, h: float) -> Node:
+    style = _style(cell)
+    names = {**style, style.get("shape", ""): ""}
+    shape = next((ours for theirs, ours in _FROM_STYLE if any(k.startswith(theirs) for k in names)),
+                 "rounded" if style.get("rounded") == "1" else "rectangle")
+    fill, stroke = _paint(style.get("fillColor")), _paint(style.get("strokeColor"))
+    return Node(id=id_ or "x", text=_plain(cell), shape=shape, x=x, y=y, w=max(w, 10), h=max(h, 10),
+                fill=None if fill == WHITE else fill, stroke=None if stroke == "#000000" else stroke)
 
 
 def connected(d: Diagram) -> list[Edge]:
@@ -262,13 +375,19 @@ def draw(d: Diagram, canvas) -> None:
             for points in ((x1, y1, x2, y1), (x2, y1, x2, y2), (x2, y2, a.cx, y2)):
                 _line(canvas, *points, color, e.dashed)
             start, end = (a.cx, y2), (a.cx, a.y)
+        elif e.via:
+            way = _curve([_edge_point(a, *e.via[0]), *e.via, _edge_point(b, *e.via[-1])])
+            for i, (p, q) in enumerate(zip(way, way[1:])):
+                if not e.dashed or i % 2 == 0:
+                    canvas.line(*p, *q, color)
+            _heads(canvas, e, way[-4], way[-1], way[3], way[0], color)
+            if e.label:
+                labels.append((*way[len(way) // 2], e.label, color))
+            continue
         else:
-            start, end = _edge_point(a, b), _edge_point(b, a)
+            start, end = _edge_point(a, b.cx, b.cy), _edge_point(b, a.cx, a.cy)
         _line(canvas, *start, *end, color, e.dashed)
-        if e.arrow != "none":
-            _head(canvas, start, end, color)
-        if e.arrow == "both":
-            _head(canvas, end, start, color)
+        _heads(canvas, e, start, end, end, start, color)
         if e.label:
             labels.append(((start[0] + end[0]) / 2, (start[1] + end[1]) / 2, e.label, color))
     for x, y, text, color in labels:  # last, so that no line crosses them
@@ -317,9 +436,28 @@ def _draw_node(n: Node, canvas) -> None:
     _label(canvas, cx, cy, _wrap(n.text, room), ink)
 
 
-def _edge_point(n: Node, other: Node) -> tuple[float, float]:
-    """Where the line from the centre of `n` towards `other` leaves the shape."""
-    dx, dy = other.cx - n.cx, other.cy - n.cy
+def _curve(points: list[tuple[float, float]], pieces: int = 10) -> list[tuple[float, float]]:
+    """A smooth line through all the points (Catmull-Rom), as short straight pieces: every canvas can draw those."""
+    padded = [points[0], *points, points[-1]]
+    out = [points[0]]
+    for p0, p1, p2, p3 in zip(padded, padded[1:], padded[2:], padded[3:]):
+        for k in range(1, pieces + 1):
+            t = k / pieces
+            out.append(tuple(0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t ** 2 + (3 * b - a - 3 * c + d) * t ** 3)
+                             for a, b, c, d in zip(p0, p1, p2, p3)))
+    return out
+
+
+def _heads(canvas, e: Edge, before_end, end, before_start, start, color) -> None:
+    if e.arrow != "none":
+        _head(canvas, before_end, end, color)
+    if e.arrow == "both":
+        _head(canvas, before_start, start, color)
+
+
+def _edge_point(n: Node, x: float, y: float) -> tuple[float, float]:
+    """Where the line from the centre of `n` towards (x, y) leaves the shape."""
+    dx, dy = x - n.cx, y - n.cy
     a, b = n.w / 2, n.h / 2
     if not (dx or dy):
         return n.cx, n.cy

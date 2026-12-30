@@ -11,8 +11,10 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
+from pydantic import BaseModel, Field
 
 from paperos.exporters import FORMATS, PREVIEWS, ExportError
+from paperos.exporters.diagram import DrawioError, from_drawio
 from paperos.exporters.errors import PrintPage
 from paperos.model import Code, Document, Kind
 from paperos.pipeline import MAX_PHOTOS, read_photo, read_photos
@@ -112,6 +114,20 @@ def check_code(code: Code):
         return {"line": None, "message": ""}
     problem = find_problem(code)
     return {"line": problem.line, "message": problem.message} if problem else {"line": None, "message": ""}
+
+
+class Drawio(BaseModel):
+    xml: str = Field(max_length=5_000_000)
+
+
+@app.post("/api/from-drawio")
+def read_drawio(file: Drawio):
+    """A diagram that was edited in draw.io, back in the middle JSON."""
+    try:
+        diagram, lost = from_drawio(file.xml)
+    except DrawioError as e:
+        raise HTTPException(422, str(e))
+    return {"diagram": diagram, "lost": lost}
 
 
 @app.post("/api/preview")
