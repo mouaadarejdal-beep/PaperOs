@@ -9,12 +9,12 @@ Add one line per idea, newest first: `- YYYY-MM-DD: the idea, and why it helps`
 - 2026-12-30: **Saved library:** pages and corrections save automatically in the browser, and can be searched and reopened. Today a refresh loses everything.
 - 2026-12-30: **Phone use:** camera button, iPhone HEIC photos, installable on a phone. No PDF input.
 - 2026-12-30: **Same sizes as the paper:** the output page should look like the input page. Measure the paper in the photo and each thing on it, then keep the same proportions and places: a big graph stays big, a small table next to it stays small. Today Word and PDF mostly lose this: charts are always about the same size, and the gaps between parts are not kept.
+- 2026-12-30: **Login:** people sign in before using the app. Today anyone with the link can use up the Gemini quota. Smaller first step: one shared access code. With accounts, the saved library could also follow you from laptop to phone.
 
 ## Suggested, not started
 
 - **Study tools:** summaries, flashcards, practice questions and questions about your notes, each pointing back to its place on the page. Works best with the saved library.
 - **Live progress:** show each page as soon as it is read, and retry only the ones that failed. Today you wait for all of them.
-- **Access code:** needed before sharing the app publicly, since anyone with the link uses the Gemini quota.
 
 ## Building now
 
