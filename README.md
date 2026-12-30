@@ -61,7 +61,17 @@ AI models sometimes misread a digit and sound sure about it. So PaperOS reads ev
 
 This catches most mistakes, not all: if both models make the same one, nothing is highlighted. Compare important numbers with the photo. Chart values are measured on the drawing, so they are estimates.
 
-Your photos are sent to Google's Gemini API to be read. "Open in Overleaf" sends the LaTeX file to overleaf.com, and only when you click it. PaperOS itself writes nothing to disk: it only remembers the last answers in memory until you stop it, so that the same photo is not sent twice.
+Your photos are sent to Google's Gemini API to be read. "Open in Overleaf" sends the LaTeX file to overleaf.com, and only when you click it. PaperOS writes no photo to disk on its own: it only remembers the last answers in memory until you stop it, so that the same photo is not sent twice.
+
+### Measure it on your own pages
+
+After you correct a page and download it, PaperOS asks if it may keep the page as a test. If you say yes, the photo (without its location) and your corrected page are saved in `corrections/` on the computer that runs PaperOS, never in git. Then
+
+```powershell
+.venv\Scripts\python -m paperos measure
+```
+
+reads those pages again with Gemini and shows how much is right, and how many mistakes came without a warning. Each run adds a line to `corrections/scores.csv`. PaperOS does not train on these pages: they tell you whether a change made it better or worse. On Vercel there is no disk to keep them on, so it does not ask.
 
 ## A 3-minute demo
 

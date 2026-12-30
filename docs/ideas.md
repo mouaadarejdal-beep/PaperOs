@@ -6,7 +6,6 @@ A place to drop new ideas. Nothing here is decided: an idea moves to `plan.md` o
 
 Add one line per idea, newest first: `- YYYY-MM-DD: the idea, and why it helps`
 
-- 2026-12-30: **Learn from corrections:** what a user fixes becomes a test case, so we can measure whether PaperOS gets more accurate. Ask the user first: today the app promises that photos are never stored.
 
 ## Suggested, not started
 
@@ -33,3 +32,4 @@ Nothing yet.
 - 2026-12-30: **Whole notebook:** drop many pages and get one clean document with headings and a table of contents. Today up to 10 photos can be joined, without a table of contents.
 - 2026-12-30: **Arabic and French:** read Arabic and French handwriting well, and lay Arabic out from right to left in the editor and in every file.
 - 2026-12-30: **Login:** people sign in before using the app. Today anyone with the link can use up the Gemini quota. Smaller first step: one shared access code. With accounts, the saved library could also follow you from laptop to phone.
+- 2026-12-30: **Learn from corrections:** what a user fixes becomes a test case, so we can measure whether PaperOS gets more accurate. Ask the user first: today the app promises that photos are never stored.

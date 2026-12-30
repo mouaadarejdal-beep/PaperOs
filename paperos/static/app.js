@@ -270,6 +270,7 @@ function openInDrawio(getDocument) {
 }
 
 function showDocument(formats, partFormats) {
+  $("#learn").hidden = true;
   const { doc } = state;
   $("#kind").value = doc.type;
   $("#warnings").replaceChildren(...doc.warnings.map((text) => {
@@ -359,6 +360,7 @@ async function save(doc, format, button, suffix) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(doc),
     });
+    offerTest();
     if (answer.headers.get("Content-Type").startsWith("text/html")) return print(await answer.text());
     const link = document.createElement("a");
     link.href = URL.createObjectURL(await answer.blob());
@@ -371,6 +373,43 @@ async function save(doc, format, button, suffix) {
   } finally {
     button.disabled = false;
   }
+}
+
+// ---------------------------------------------------------------- learning from corrections (corrections.py)
+
+// What the page says, without how it looks or how sure the reader was.
+const LOOKS = new Set(["confidence", "box", "arrange", "sheets", "runs", "x", "y", "w", "h", "width", "height", "fill", "stroke", "color", "dashed",
+  "via", "beside", "picture", "note", "warnings"]);
+const says = (doc) => JSON.stringify(doc, (key, value) => (LOOKS.has(key) ? undefined : value));
+
+// After a download, once per page: may the photo and the corrected page be kept as a test? Nothing is kept without a yes.
+async function offerTest() {
+  const { page, doc } = state, box = $("#learn");
+  if (!page?.original || page.asked || state.files.length !== 1 || localStorage.getItem("paperos-tests") === "never") return;
+  if (says(JSON.parse(page.original)) === says(doc)) return;
+  const answer = await fetch("/api/corrections").then((r) => r.json()).catch(() => null);
+  if (!answer?.possible || state.page !== page) return;
+  const button = (label, onclick, className = "") => Object.assign(document.createElement("button"), { type: "button", textContent: label, onclick, className });
+  const done = () => { page.asked = true; page.written = ""; saveSoon(0); };
+  box.replaceChildren(Object.assign(document.createElement("p"), {
+    textContent: "You corrected this page. Keep it as a test, so that PaperOS can measure if it reads better? "
+      + "The photo and your corrected page are then saved on the computer that runs PaperOS." }),
+    button("Keep as a test", async () => {
+      const form = new FormData();
+      form.append("file", await shrink(state.files[0], MAX_UPLOAD));
+      form.append("read", page.original);
+      form.append("expected", JSON.stringify(state.doc));
+      try {
+        await ask("/api/corrections", { method: "POST", body: form });
+        done();
+        box.replaceChildren("Kept as a test. Thank you.");
+      } catch (error) {
+        showError(error.message);
+      }
+    }, "dark"),
+    button("No", () => { done(); box.hidden = true; }),
+    button("Never ask", () => { localStorage.setItem("paperos-tests", "never"); box.hidden = true; }));
+  box.hidden = false;
 }
 
 function reset(to = "start") {

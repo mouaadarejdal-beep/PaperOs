@@ -12,8 +12,11 @@ def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["serve"]:
         return serve(argv[1:])
+    if argv[:1] == ["measure"]:
+        from paperos.corrections import measure
+        return 0 if measure() is not None else 1
     parser = argparse.ArgumentParser(prog="paperos", description="Turn a photo of paper into an editable file.",
-                                     epilog="Use 'paperos serve' to open the web app.")
+                                     epilog="Use 'paperos serve' to open the web app, and 'paperos measure' to test it on pages you corrected.")
     parser.add_argument("image", type=Path, nargs="+", help="one photo, or several that make one document")
     parser.add_argument("-o", "--output", type=Path, help="the extension picks the format")
     parser.add_argument("-t", "--type", choices=sorted(FORMATS), help="default: detected")

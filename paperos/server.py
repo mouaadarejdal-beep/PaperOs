@@ -12,9 +12,9 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pi_heif import register_heif_opener
 from PIL import Image
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
-from paperos import access
+from paperos import access, corrections
 from paperos.exporters import FORMATS, PREVIEWS, ExportError
 from paperos.exporters.diagram import DrawioError, from_drawio
 from paperos.exporters.errors import PrintPage
@@ -97,6 +97,24 @@ def check_code(code: Code):
         return {"line": None, "message": ""}
     problem = find_problem(code)
     return {"line": problem.line, "message": problem.message} if problem else {"line": None, "message": ""}
+
+
+@app.get("/api/corrections")
+def corrections_possible():
+    return {"possible": corrections.possible()}
+
+
+@app.post("/api/corrections")
+def keep_correction(file: UploadFile = File(...), read: str = Form(max_length=5_000_000), expected: str = Form(max_length=5_000_000)):
+    """The person said yes to keeping this photo and their corrected page as a test."""
+    if not corrections.possible():
+        raise HTTPException(409, "PaperOS cannot keep pages here.")
+    try:
+        pages = [Document.model_validate_json(text) for text in (read, expected)]
+    except ValidationError:
+        raise HTTPException(422, "This page is damaged. Read it again.")
+    corrections.keep(_open(file), *pages)
+    return {"kept": True}
 
 
 class Drawio(BaseModel):
