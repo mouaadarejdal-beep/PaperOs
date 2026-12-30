@@ -1,4 +1,6 @@
 import { diagram } from "./board.js";
+import { math } from "./math.js";
+import { table } from "./table.js";
 
 // One editor per document type. Each shows `doc` in `box`, writes corrections straight
 // into `doc`, and calls `changed()` afterwards. Elements with class "unsure" need a check.
@@ -8,49 +10,6 @@ function make(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children);
   return node;
-}
-
-function table(doc, box, changed) {
-  const { rows } = doc.table;
-  const grid = make("table");
-  let active = null;
-
-  function draw() {
-    grid.replaceChildren(...rows.map((row, r) => make("tr", {}, ...row.map((cell, c) => {
-      const td = make("td", { colSpan: cell.colspan, rowSpan: cell.rowspan, textContent: cell.text, contentEditable: "plaintext-only" });
-      td.classList.toggle("unsure", cell.confidence < UNSURE_BELOW);
-      td.onfocus = () => { active = r; };
-      td.onblur = () => { cell.text = td.innerText.trim(); };
-      td.oninput = () => { cell.text = td.innerText.trim(); };
-      td.onkeydown = (e) => {
-        if (e.key !== "Enter") return;
-        e.preventDefault();
-        confirm();
-        const below = grid.rows[r + 1]?.cells[c];
-        below ? below.focus() : td.blur();
-      };
-      const confirm = () => { // typing in a cell, or Enter on it, means the user checked it
-        cell.confidence = 1;
-        td.classList.remove("unsure");
-        changed();
-      };
-      td.addEventListener("input", confirm);
-      return td;
-    }))));
-  }
-
-  draw();
-  box.append(grid);
-  if (rows.some((row) => row.some((cell) => cell.colspan > 1 || cell.rowspan > 1))) return;
-  const blank = () => ({ text: "", colspan: 1, rowspan: 1, confidence: 1 });
-  const tool = (label, act) => make("button", {
-    type: "button", textContent: label,
-    onmousedown: (e) => e.preventDefault(), // keeps the cell focused
-    onclick: () => { act(); draw(); changed(); },
-  });
-  box.append(make("div", { className: "tools" },
-    tool("Add row", () => rows.splice((active ?? rows.length - 1) + 1, 0, rows[0].map(blank))),
-    tool("Delete row", () => { if (rows.length > 1) rows.splice(active ?? rows.length - 1, 1); active = null; })));
 }
 
 // Redraws the picture of the document a moment after each change.
@@ -79,35 +38,6 @@ const choice = (options, value, onchange) => {
   return select;
 };
 const small = (title, sign, onclick) => make("button", { type: "button", title, ariaLabel: title, textContent: sign, onclick });
-
-
-function math(doc, box, changed) {
-  const redraw = preview(doc, box);
-  const list = make("div", { className: "list" });
-  const draw = () => list.replaceChildren(...doc.math.equations.map((equation) => {
-    const row = make("div", {},
-      make("textarea", { value: equation.latex, rows: 2, spellcheck: false, ariaLabel: "LaTeX", oninput: (e) => {
-        equation.latex = e.target.value;
-        equation.confidence = 1;
-        row.classList.remove("unsure");
-        changed();
-        redraw();
-      } }),
-      small("Delete", "\u00d7", () => {
-        doc.math.equations = doc.math.equations.filter((x) => x !== equation);
-        draw(); changed(); redraw();
-      }));
-    row.classList.toggle("unsure", equation.confidence < UNSURE_BELOW);
-    return row;
-  }));
-  draw();
-  box.append(make("h2", { textContent: "LaTeX" }), list,
-    make("div", { className: "tools" }, make("button", { type: "button", textContent: "Add equation", onclick: () => {
-      doc.math.equations.push({ latex: "", confidence: 1 });
-      draw();
-      list.lastChild.firstChild.focus();
-    } })));
-}
 
 // "14,5" and "14.5" are the same number; "1,200" is a thousand.
 function toNumber(text) {

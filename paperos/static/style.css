@@ -303,3 +303,10 @@ button.drawio-open { border-color: #d9730d; color: #a8550a; font-weight: 600; }
 .drawio iframe { flex: 1; border: 0; }
 .drawio-bar { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--rule); }
 .drawio-bar p { margin: 0 auto 0 0; }
+.equations > div { align-items: flex-start; }
+.equations .field { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.equations textarea { width: 100%; }
+math-field { display: block; width: 100%; font-size: 24px; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 12px; background: var(--sheet); overflow-x: auto; }
+math-field::part(menu-toggle) { display: none; }
+.unsure math-field { background: transparent; }
+.tools { flex-wrap: wrap; }

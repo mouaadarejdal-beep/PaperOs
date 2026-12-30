@@ -115,9 +115,19 @@ def test_reads_that_disagree_are_flagged():
 def test_browser_edit_equation(page, fake_reader, tmp_path):
     fake_reader(Document(type="math", math=MATH))
     page.set_input_files("input[type=file]", SAMPLES / "equations" / "generated-sum.jpg")
-    page.wait_for_selector("#review .preview math")
-    page.locator("#review textarea").first.fill("y = 2")
-    page.wait_for_function("document.querySelector('#review .preview math').textContent.includes('y')")
+    page.wait_for_selector("#review math-field")
+    field = page.locator("#review math-field").first
+    field.click()
+    page.wait_for_function("document.activeElement.tagName === 'MATH-FIELD'")
+    page.keyboard.press("Control+a")
+    page.keyboard.type("y=1/2")
+    page.keyboard.press("ArrowRight")
+    page.keyboard.type("dx")
+    first = page.locator("#review .equations > div").first
+    first.get_by_role("button", name="LaTeX").click()
+    assert canonical(first.locator("textarea").input_value()) == canonical(r"y=\frac12dx")
+    first.locator("textarea").fill("y = 2")
+    assert field.evaluate("f => f.value").replace(" ", "") == "y=2"
     with page.expect_download() as d:
         page.click("button[data-format=md]")
     d.value.save_as(tmp_path / "m.md")
