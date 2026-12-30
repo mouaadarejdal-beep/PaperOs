@@ -91,7 +91,7 @@ A read usually takes 3 to 15 seconds, longer when Gemini is busy. The free Gemin
 .venv\Scripts\python -m pytest -m live -n 3      # reads the photos in samples/ with Gemini
 ```
 
-On a mixed page, PaperOS first finds the regions, then reads tables, charts and diagrams again from close by. Sketches it cannot redraw, and parts it is not sure about, are kept as a photo with a note, in the review page and in the file you download. You choose per part: keep the reading, the photo, or both. LaTeX then comes as a .zip with the photos inside.
+On a mixed page, PaperOS first finds the regions, then reads tables, charts and diagrams again from close by. What it is not sure about is highlighted. The result never contains pieces of the photo: when a sketch cannot be redrawn, the review page says that it is missing. Sizes are measured from the ink on the photo, so shapes, code, letters and table columns come out as large as they are on the paper.
 
 PDFs of mixed pages, and of equations with matrices, are made by the Edge or Chrome on your computer.
 

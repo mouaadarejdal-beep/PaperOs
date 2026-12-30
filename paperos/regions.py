@@ -1,6 +1,4 @@
-"""Mixed pages, region by region: read drawings again from close by, and keep the photo of whatever is doubtful."""
-import base64
-import io
+"""Mixed pages, region by region: read drawings again from close by, and highlight whatever is doubtful."""
 from concurrent.futures import ThreadPoolExecutor
 from difflib import SequenceMatcher
 from typing import Callable, Optional
@@ -9,15 +7,12 @@ from PIL import Image
 
 from paperos import ink
 from paperos.layout import inside, overlap
-from paperos.model import UNSURE_BELOW, Box, Diagram, Document, Table, Text
+from paperos.measure import shapes
+from paperos.model import Box, Diagram, Document, Table, Text
 from paperos.reader import ReaderError
 
 MAX_ZOOMS = 6  # regions read again per page: each one is a request to Gemini
 DRAWN = ("table", "chart", "diagram", "code")  # read again from close by; code last, it is the easiest to read
-NOT_READ = "PaperOS could not read this part, so the photo is kept."
-SKETCH = "Sketch kept as a photo."
-NOT_SURE = "PaperOS is not sure it read this part correctly. Compare it with the photo."
-ONE_READ = "Only one of the two reads saw this part. Compare it with the photo."
 
 
 def _padded(box: Box, pad: float = 0.02) -> Box:
@@ -42,14 +37,6 @@ def _zoomed(photo: Image.Image, box: Box) -> Image.Image:
     return crop
 
 
-def _picture(photo: Image.Image, box: Optional[Box]) -> str:
-    crop = _crop(photo, box)
-    crop.thumbnail((1400, 1400), Image.LANCZOS)
-    out = io.BytesIO()
-    crop.save(out, "JPEG", quality=85)
-    return base64.b64encode(out.getvalue()).decode()
-
-
 def combine(page: Document, other: Optional[Document], photo: Image.Image, zoom: Callable[[Image.Image, str], Document],
             found: list[Document]) -> None:
     """Improve `page` in place: compare it with the second read, and read its drawings again from close by."""
@@ -57,8 +44,8 @@ def combine(page: Document, other: Optional[Document], photo: Image.Image, zoom:
     mine = list(page.parts)
     if other:
         _compare_writing(mine, other.parts)
-        _add_unseen(page, theirs, ONE_READ)
-    _add_unseen(page, found, NOT_READ)  # found at first, but transcribed by nobody
+        _add_unseen(page, theirs)
+    _add_unseen(page, found)  # found at first, but transcribed by nobody
     drawings = sorted((p for p in mine if p.type in DRAWN and p.box), key=lambda p: DRAWN.index(p.type))
     closer = {}
     with ThreadPoolExecutor(3) as pool:
@@ -74,7 +61,9 @@ def combine(page: Document, other: Optional[Document], photo: Image.Image, zoom:
             _settle(p, near, _partner(p, theirs), bool(other), photo)
             if p.diagram and not p.is_empty():
                 from_close = near and near.diagram and near.diagram.nodes
-                ink.check(p, _crop(photo, p.box) if from_close else photo)
+                seen = _crop(photo, p.box) if from_close else photo
+                p.diagram = shapes(p.diagram, seen)
+                ink.check(p, seen)
 
 
 def _partner(part: Document, theirs: list[Document]) -> Optional[Document]:
@@ -87,8 +76,9 @@ def _settle(part: Document, closer: Optional[Document], partner: Optional[Docume
     """Keep the close-up when there is one, and highlight where it differs from an independent reading."""
     from paperos.checks import _compare
 
+    unsure = False  # nobody confirms this part
     if partner and partner.type != part.type:  # the reads do not even agree on what this is
-        part.note, partner = NOT_SURE, None
+        partner, unsure = None, True
     if closer and closer.type == part.type and not closer.is_empty():
         if closer.table and part.table and partner and partner.table:
             _outvote(closer.table, part.table, partner.table)
@@ -98,15 +88,17 @@ def _settle(part: Document, closer: Optional[Document], partner: Optional[Docume
         if witness:
             best = _compare(closer, _in_crop(witness, part.box, closer.diagram))
         else:
-            best, part.note = closer, ONE_READ
+            best, unsure = closer, True
     elif partner and not partner.is_empty() and not part.is_empty():
         best = _compare(part, partner)
     else:
-        if two_reads and not part.is_empty():
-            part.note = part.note or ONE_READ
+        if two_reads:
+            _doubt(part)
         return
     setattr(part, part.type, getattr(best, part.type))
     part.warnings = list(best.warnings)
+    if unsure:
+        _doubt(part)
 
 
 def _outvote(closer: Table, *others: Table) -> None:
@@ -159,14 +151,14 @@ def _compare_writing(mine: list[Document], theirs: list[Document]) -> None:
             near = " ".join(b.text for t in here if t.text for b in t.text.blocks).casefold().split()
             words = " ".join(b.text for b in p.text.blocks).casefold().split()
             if len(near) > len(words) * 0.8 and SequenceMatcher(None, words, near, autojunk=False).ratio() < 0.75:
-                p.note = NOT_SURE
+                _doubt(p)
         elif p.math:
             _mark_equations(p.math, equations)
             if sum(len(t.math.equations) for t in here if t.math) > len(p.math.equations):
-                p.note = NOT_SURE
+                _doubt(p)
 
 
-def _add_unseen(page: Document, theirs: list[Document], note: str) -> None:
+def _add_unseen(page: Document, theirs: list[Document]) -> None:
     """A region missing from the page goes in after the region that precedes it there."""
     seen = [p for p in page.parts if p.box]
     previous = None
@@ -174,21 +166,21 @@ def _add_unseen(page: Document, theirs: list[Document], note: str) -> None:
         if sum(inside(t.box, p.box) for p in seen) >= 0.4:
             previous = max(seen, key=lambda p: overlap(t.box, p.box))
             continue
-        new = t.model_copy(deep=True, update={"note": "" if t.type == "image" else note})
+        new = t.model_copy(deep=True)
+        _doubt(new)  # only one of the reads saw it
         at = next((i for i, p in enumerate(page.parts) if p is previous), -1) + 1
         page.parts.insert(at, new)
         previous = new
 
 
-def keep_photos(page: Document, photo: Image.Image) -> None:
-    """Nothing is dropped: unreadable regions become a photo, doubtful ones get a photo and a note, which
-    the review page shows; they are only in the file when the user asks for both."""
-    for i, p in enumerate(page.parts):
-        if p.type == "image" or p.is_empty() or _unreadable(p):
-            note = SKETCH if p.type == "image" else NOT_READ  # an empty box says less than the photo
-            page.parts[i] = Document(type="image", show="photo", note=note, color=p.color, box=p.box, picture=_picture(photo, p.box))
-        elif p.box and (p.note or _doubtful(p) >= 0.5):
-            p.note, p.show, p.picture = p.note or NOT_SURE, "reading", _picture(photo, p.box)
+def leave_out_unread(page: Document) -> None:
+    """Sketches and regions nobody could read are not on the finished page. The review page says so: nothing is lost silently."""
+    kept = [p for p in page.parts if not (p.type == "image" or p.is_empty() or _unreadable(p))]
+    lost = len(page.parts) - len(kept)
+    page.parts = kept
+    if lost:
+        page.warnings.append("One drawing could not be read and is not on the page." if lost == 1 else
+                             f"{lost} drawings could not be read and are not on the page.")
 
 
 def _unreadable(p: Document) -> bool:
@@ -202,17 +194,23 @@ def _unreadable(p: Document) -> bool:
     return False
 
 
-def _doubtful(p: Document) -> float:
-    """Share of the region that is highlighted. Text has its own, finer test in _compare_writing."""
-    items: list = []
+def _items(p: Document) -> list:
+    """Everything in a part that can be highlighted."""
     if p.math:
-        items = p.math.equations
-    elif p.table:
-        items = [cell for row in p.table.rows for cell in row]
-    elif p.diagram:
-        items = [*p.diagram.nodes, *p.diagram.edges]
-    elif p.chart:
-        items = [point for s in p.chart.series for point in s.points]
-    elif p.code:
-        items = [line for line in p.code.lines if line.text.strip()]
-    return sum(i.confidence < UNSURE_BELOW for i in items) / len(items) if items else 0
+        return p.math.equations
+    if p.table:
+        return [cell for row in p.table.rows for cell in row]
+    if p.diagram:
+        return [*p.diagram.nodes, *p.diagram.edges]
+    if p.chart:
+        return [point for s in p.chart.series for point in s.points]
+    if p.code:
+        return p.code.lines
+    return p.text.blocks if p.text else []
+
+
+def _doubt(p: Document) -> None:
+    from paperos.checks import DOUBTFUL
+
+    for item in _items(p):
+        item.confidence = min(item.confidence, DOUBTFUL)

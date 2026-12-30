@@ -73,8 +73,6 @@ def _facts(doc: Document) -> list[tuple[tuple, bool]]:
         out.append((fact, confidence < UNSURE_BELOW))
 
     for part in doc.parts if doc.type == "mixed" else [doc]:
-        if part.show == "photo":
-            continue
         for b in part.text.blocks if part.text else []:
             for word in re.findall(r"\w+|[^\w\s]", str(_same(b.text))):
                 add(b.confidence, "word", word)

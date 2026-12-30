@@ -94,20 +94,13 @@ def test_browser_several_photos(page, fake_reader, tmp_path):
     assert page.locator("#work figure img").count() == 2
     titles = page.locator("#review .part h2").all_inner_texts()
     assert titles == ["1. Text \u00b7 photo 1", "2. Text \u00b7 photo 1", "3. Text \u00b7 photo 2", "4. Text \u00b7 photo 2"]
-    page.locator("#review .part").nth(2).locator("select[aria-label=Keep]").select_option("photo")  # cut from the second photo
-    kept = page.locator("#review .part").nth(2).locator(".kept img")
-    size = kept.evaluate("i => new Promise(done => i.complete ? done([i.naturalWidth, i.naturalHeight]) : "
-                         "i.onload = () => done([i.naturalWidth, i.naturalHeight]))")
-    second = page.locator("#work figure img").nth(1).evaluate("i => [i.naturalWidth, i.naturalHeight]")
-    assert abs(size[0] / second[0] - 0.44) < 0.05, "the region is cut out of the second photo"
     with page.expect_download() as d:
         page.click("#exports button[data-format=docx]")
     assert d.value.suggested_filename == "generated-python.docx"
     d.value.save_as(tmp_path / "both.docx")
     body = docx.Document(str(tmp_path / "both.docx")).element.body
     texts = [x.text for x in body.iter("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t")]
-    assert (texts.count("Left"), texts.count("Right")) == (1, 2), "photo 2's left part is kept as its photo only"
-    assert len(docx.Document(str(tmp_path / "both.docx")).inline_shapes) == 1
+    assert (texts.count("Left"), texts.count("Right")) == (2, 2)
 
 
 @pytest.mark.live

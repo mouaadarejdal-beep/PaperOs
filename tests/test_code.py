@@ -225,16 +225,6 @@ def test_mixed_page_exports_include_the_code(tmp_path):
     assert "\\begin{lstlisting}" in (tmp_path / "p.tex").read_text("utf-8")
 
 
-def test_doubtful_code_part_keeps_its_photo():
-    from paperos.regions import keep_photos
-    from PIL import Image
-
-    page = PAGE.model_copy(deep=True)
-    for line in page.parts[1].code.lines:
-        line.confidence = 0.5
-    keep_photos(page, Image.new("RGB", (400, 400), "white"))
-    assert page.parts[1].show == "reading" and page.parts[1].picture and page.parts[1].note  # shown while reviewing, not in the file
-
 # ---------------------------------------------------------------- samples
 
 

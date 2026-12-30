@@ -5,6 +5,7 @@ from typing import Optional
 from PIL import Image
 
 from paperos.cleanup import DETAIL_SIDE, clean_image, find_tilt, load, straighten, whiteboard
+from paperos.measure import measure
 from paperos.model import UNSURE_BELOW, Box, Document
 from paperos.reader import ReaderError, get_reader
 from paperos.scan import scan
@@ -93,10 +94,11 @@ def read_photo(source, kind: Optional[str] = None) -> tuple[Image.Image, Documen
         if sum(p.diagram is not None for p in apart.parts) > 1:
             document, kind = apart, "mixed"
     document.parts = [p for p in document.parts if not p.is_empty()]
-    if len(document.parts) == 1 and document.parts[0].show == "reading" and not document.parts[0].note:  # not mixed after all
+    if len(document.parts) == 1:  # not mixed after all
         document = document.parts[0].model_copy(update={"warnings": document.warnings, "box": None, "color": None})
     if document.type == "mixed":
         document.sheets = [image.size]
+        measure(document, image)
     if document.is_empty():
         raise ReaderError(f"No {"content" if document.type == "mixed" else document.type} found in this image. Try a closer, sharper photo or pick another type.")
     return image, document

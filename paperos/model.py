@@ -23,6 +23,8 @@ class Cell(BaseModel):
 class Table(BaseModel):
     """Rows hold only the cells that start there, like HTML: cells covered by a span are left out."""
     rows: list[list[Cell]]
+    widths: list[PositiveFloat] = Field(default_factory=list, description="Shares of the columns, measured on the photo")
+    heights: list[PositiveFloat] = Field(default_factory=list, description="Shares of the rows, measured on the photo")
 
     def placed(self) -> list[tuple[int, int, Cell]]:
         """(row, column, cell) with spans taken into account."""
@@ -92,7 +94,8 @@ class Diagram(BaseModel):
     edges: list[Edge] = Field(default_factory=list)
 
     def tidy(self) -> "Diagram":
-        """Line up shapes that are almost aligned, and make them wide enough for their longest word."""
+        """Line up shapes that are almost aligned. They keep the size they have on paper, except when their longest word would
+        not even fit in small letters."""
         d = self.model_copy(deep=True)
         lines, d.edges = d.edges, []
         for e in lines:  # a plain line is sometimes listed twice, once from each of its ends
@@ -100,8 +103,8 @@ class Diagram(BaseModel):
                                             for o in d.edges):
                 d.edges.append(e)
         for n in d.nodes:
-            slack = 1.5 if n.shape in ("ellipse", "diamond") else 1.0
-            needed = max((len(word) for word in n.text.split()), default=0) * 10.5 * slack + 12
+            slack = 1.6 if n.shape == "diamond" else 1.3 if n.shape == "ellipse" else 1.0
+            needed = max((len(word) for word in n.text.split()), default=0) * 5.6 * slack + 8
             if n.shape not in ("person", "text") and n.w < needed:
                 n.x, n.w = n.cx - needed / 2, needed
         for centre, corner, size, limit in (("cx", "x", "w", d.width * 0.03), ("cy", "y", "h", d.height * 0.03)):
@@ -229,7 +232,7 @@ class Box(BaseModel):
 
 class Document(BaseModel):
     """`type` says which one of the other fields is filled. A mixed page has parts, in reading order.
-    A part of type "image" has no reading, only a picture."""
+    A part of type "image" is a sketch the reader found but cannot write down: it never reaches the finished document."""
     type: Union[Kind, Literal["image"]]
     table: Optional[Table] = None
     diagram: Optional[Diagram] = None
@@ -244,9 +247,6 @@ class Document(BaseModel):
     # Only for the parts of a mixed page:
     box: Optional[Box] = None
     color: Optional[Str] = Field(None, description="Colour of the ink, when it was recognised")
-    picture: str = Field("", pattern=r"^[A-Za-z0-9+/=]*$", description="This region of the photo, a JPEG in base64")
-    show: Literal["reading", "photo", "both"] = Field("reading", description="What exports and the review page contain")
-    note: Str = Field("", description="Warning printed with the picture")
     beside: bool = Field(True, description="Off once the user moved the part: it no longer sits next to others")
     page: int = Field(0, ge=0, le=99, description="The photo this part comes from, when several photos make one document")
 
@@ -258,7 +258,7 @@ class Document(BaseModel):
         return parts
 
     def is_empty(self) -> bool:
-        return not (self.picture or (self.table and self.table.rows) or (self.diagram and self.diagram.nodes)
+        return not ((self.table and self.table.rows) or (self.diagram and self.diagram.nodes)
                     or (self.math and self.math.equations) or (self.text and self.text.blocks)
                     or (self.code and any(line.text.strip() for line in self.code.lines))
                     or (self.chart and self.chart.categories and self.chart.series)

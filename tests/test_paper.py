@@ -1,5 +1,4 @@
 """The page that comes out has the sizes and places of the paper."""
-import base64
 import io
 import re
 
@@ -21,26 +20,20 @@ def at(part, x, y, w, h, **more):
     return part.model_copy(update={"box": Box(x=x, y=y, w=w, h=h), **more}, deep=True)
 
 
-def photo(width=300, height=200):
-    out = io.BytesIO()
-    Image.new("RGB", (width, height), "#88aabb").save(out, "JPEG")
-    return Document(type="image", picture=base64.b64encode(out.getvalue()).decode())
-
-
 WORDS = text(("heading", "Loi de Faraday"), ("paragraph", "soit e fem induit par le phénomène d'induction en convention générateur"))
 
 
 def portrait():
     """A big chart, a small table next to a diagram, on A4 paper."""
     return mixed(at(WORDS, .08, .05, .8, .1), at(maths(r"e = -\frac{d\Phi}{dt}"), .1, .17, .3, .06), at(DIAGRAM, .05, .27, .55, .22),
-                 at(table(["a", "b"], ["1", "2"], ["3", "4"]), .68, .33, .2, .09), at(CHART, .05, .55, .88, .3), at(photo(), .1, .87, .2, .09),
+                 at(table(["a", "b"], ["1", "2"], ["3", "4"]), .68, .33, .2, .09), at(CHART, .05, .55, .88, .3),
                  sheets=[(1000, 1414)])
 
 
 def test_sizes_and_places_in_millimetres():
     (sheet,) = paper.sheets(portrait())
     assert (sheet.width, sheet.height) == paper.A4
-    words, equation, pair, chart, picture = sheet.lines
+    words, equation, pair, chart = sheet.lines
     assert abs(words.columns[0].left - (.08 * 210 - paper.MARGIN)) < 1.5
     drawing, small = (c.items[0] for c in pair.columns)
     assert abs(small.width - .2 * 210) < 2 and abs(small.height - .09 * 297) < 2
@@ -54,7 +47,7 @@ def test_sizes_and_places_in_millimetres():
 def test_letters_are_as_large_as_the_writing():
     def size(h):
         return paper.sheets(mixed(at(WORDS, .1, .1, .8, h), at(CHART, .1, .6, .8, .3), sheets=[(1000, 1414)]))[0].lines[0].columns[0].items[0].size
-    assert 8 <= size(.03) < size(.06) < size(.12) <= 18
+    assert 8 <= size(.03) < size(.06) < size(.12) <= 30
 
 
 def test_a_wide_photo_gives_a_wide_page_and_unknown_sizes_change_nothing():
@@ -70,7 +63,7 @@ def test_long_text_never_leaves_the_sheet_when_white_space_can_give_way():
     (sheet,) = paper.sheets(full)
     words, chart = (line.columns[0].items[0] for line in sheet.lines)
     assert chart.height > 85 and sheet.lines[1].gap < .25 * 297 * .8, "the white space gave way, not the chart"
-    assert sheet.lines[0].gap + words.filled + sheet.lines[1].gap + chart.height <= 277
+    assert sheet.lines[0].gap + words.filled + sheet.lines[1].gap + chart.height <= 297 - 2 * paper.MARGIN
 
 
 def test_a_sheet_that_is_too_full_becomes_smaller_instead_of_a_second_page():
@@ -78,7 +71,7 @@ def test_a_sheet_that_is_too_full_becomes_smaller_instead_of_a_second_page():
                  sheets=[(1000, 1414)])
     (sheet,) = paper.sheets(full)
     used = sum(line.gap + max(line.height, sum(i.gap + max(i.height, i.filled) for i in line.columns[0].items)) for line in sheet.lines)
-    assert used <= 277 and all(i.size >= 6 for line in sheet.lines for i in line.columns[0].items)
+    assert used <= 297 - 2 * paper.MARGIN and all(i.size >= 6 for line in sheet.lines for i in line.columns[0].items)
 
 
 def test_word_keeps_the_sizes(tmp_path):
@@ -104,9 +97,7 @@ def test_pdf_has_one_page_for_each_photo(tmp_path):
 @pytest.mark.skipif(not PDFLATEX, reason="No LaTeX engine installed: compilation NOT tested")
 def test_latex_compiles_with_sizes(tmp_path):
     import subprocess
-    import zipfile
-    with zipfile.ZipFile(save(portrait(), tmp_path, "tex")) as z:
-        z.extractall(tmp_path)
+    save(portrait(), tmp_path, "tex")
     run = subprocess.run([PDFLATEX, "-interaction=nonstopmode", "-halt-on-error", "-no-shell-escape", "page.tex"],
                          cwd=tmp_path, capture_output=True, timeout=300)
     assert run.returncode == 0, run.stdout.decode("utf-8", "replace")[-1500:]

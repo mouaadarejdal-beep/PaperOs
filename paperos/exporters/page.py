@@ -1,8 +1,6 @@
 """A mixed page -> one Word, PDF, LaTeX or Markdown file with every part in its place."""
-import base64
 import io
 import re
-import zipfile
 from html import escape
 from itertools import groupby
 from pathlib import Path
@@ -11,6 +9,7 @@ from typing import Optional, Sequence
 from paperos.exporters import chart, code, diagram, math, paper, text, tikz
 from paperos.direction import is_rtl, table_is_rtl
 from paperos.exporters.browser import as_page, write_pdf
+from paperos.exporters.paper import column_shares, row_shares
 from paperos.exporters.errors import ExportError
 from paperos.exporters.fonts import CSS
 from paperos.latex import to_mathml
@@ -32,7 +31,7 @@ def contents(page: Document) -> dict[int, str]:
         return {}
     out, last = {}, None
     for part in page.parts:
-        for block in part.text.blocks if part.text and part.show != "photo" else []:
+        for block in part.text.blocks if part.text else []:
             title = " ".join(block.text.split())
             if block.kind == "heading" and title and title.casefold() != last:
                 out[id(block)], last = title, title.casefold()
@@ -40,36 +39,11 @@ def contents(page: Document) -> dict[int, str]:
 
 
 def _render(number: int, part: Document, convert: dict) -> list:
-    """Apply the converter of the part's type, then "photo" when the photo is wanted too."""
-    out = []
-    content = getattr(part, part.type, None)
+    """Apply the converter of the part's type."""
     try:
-        if content and part.show != "photo" and not part.model_copy(update={"picture": ""}).is_empty():
-            out.append(convert[part.type](content))
-        if part.picture and (part.show != "reading" or not out):
-            out.append(convert["photo"](_photo(part), part))
+        return [] if part.is_empty() else [convert[part.type](getattr(part, part.type))]
     except ExportError as e:
         raise ExportError(f"Part {number}: {e}") from e
-    return out
-
-
-def _photo(part: Document) -> bytes:
-    from PIL import Image
-
-    try:
-        data = base64.b64decode(part.picture)
-        with Image.open(io.BytesIO(data)) as image:
-            if image.format != "JPEG":
-                raise ValueError("not a JPEG")
-            image.load()
-        return data
-    except (ValueError, OSError, SyntaxError, Image.DecompressionBombError) as e:
-        raise ExportError("its photo is damaged. Read the page again.") from e
-
-
-def _share(part: Document, column: float) -> float:
-    """Width of the photo inside its column, close to its size on paper."""
-    return min(1.0, max(0.35, part.box.w / column)) if part.box else 1.0
 
 # ---------------------------------------------------------------- Word
 
@@ -152,10 +126,9 @@ def _word_sheets(doc, sheets: list[paper.Sheet]) -> None:
             "text": lambda t: text.add_to(box, t, i.size),
             "math": lambda m: math.add_to(box, m, i.size),
             "table": lambda t: _word_table(box, t, i.width - 1, i.height, i.size),
-            "diagram": lambda d: picture(box, diagram.png(d)[0], i),
+            "diagram": lambda d: picture(box, diagram.png(d, 2)[0], i),
             "chart": lambda c: picture(box, chart.picture(c, "png", _inches(i)), i),
-            "code": lambda c: code.add_to(box, c, i.size),
-            "photo": lambda data, part: (part.note and note(box, part.note), picture(box, data, i))[0],
+            "code": lambda c: code.add_to(box, c, i.size, paper.pitch(i) / paper.PT),
         }
         _render(i.number, i.part, convert)
         for element in body.iterchildren():  # what was added just now moves to its place
@@ -178,9 +151,6 @@ def _word_sheets(doc, sheets: list[paper.Sheet]) -> None:
         p = box.add_paragraph()
         p.paragraph_format.space_before = p.paragraph_format.space_after = Pt(0)
         p.add_run().add_picture(io.BytesIO(data), width=Mm(paper.drawn(i)[0]))
-
-    def note(box, words: str) -> None:
-        _word_note(box, words)
 
     for n, sheet in enumerate(sheets):
         section = doc.add_section() if n else doc.sections[0]
@@ -244,13 +214,6 @@ def _inches(i: paper.Item) -> tuple[float, float]:
     return width / 25.4, height / 25.4
 
 
-def _word_note(box, words: str) -> None:
-    from docx.shared import RGBColor
-
-    run = box.add_paragraph().add_run(words)
-    run.italic, run.font.color.rgb = True, RGBColor(0xB4, 0x53, 0x09)
-
-
 def _fill(box, parts: list, width: float) -> None:
     """Add parts to the document or to one cell; `width` is in inches."""
     from docx.shared import Inches
@@ -262,11 +225,6 @@ def _fill(box, parts: list, width: float) -> None:
         png, w, h = diagram.png(d)
         picture(png, min(w / 110, 8 * w / h))  # at most 8 inches high
 
-    def photo(data: bytes, part: Document) -> None:
-        if part.note:
-            _word_note(box, part.note)
-        picture(data, width * _share(part, width / 6))
-
     for number, part in parts:
         _render(number, part, {
             "text": lambda t: text.add_to(box, t),
@@ -275,7 +233,6 @@ def _fill(box, parts: list, width: float) -> None:
             "diagram": drawing,
             "chart": lambda c: picture(chart.picture(c, "png"), 6),
             "code": lambda c: code.add_to(box, c),
-            "photo": photo,
         })
 
 
@@ -313,9 +270,9 @@ def _word_table(doc, table: Table, width: float = 0, height: float = 0, size: fl
         column.width = Mm(width * share)
         for cell in column.cells:
             cell.width = Mm(width * share)
-    for row in target.rows:
+    for row, share in zip(target.rows, row_shares(table)):
         if height:
-            row.height, row.height_rule = Mm(height / len(grid)), WD_ROW_HEIGHT_RULE.AT_LEAST
+            row.height, row.height_rule = Mm(height * share), WD_ROW_HEIGHT_RULE.AT_LEAST
         for cell in row.cells:
             cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
             for paragraph in cell.paragraphs:
@@ -328,13 +285,6 @@ def _word_table(doc, table: Table, width: float = 0, height: float = 0, size: fl
                         run._r.rPr.find(qn("w:sz")).addnext(letters)
     end = doc.add_paragraph().paragraph_format  # two tables that touch would melt together
     end.space_after, end.line_spacing = Pt(0), Pt(1)
-
-
-def column_shares(table: Table) -> list[float]:
-    """Columns are equal, but one with much longer text gets more room."""
-    grid = table.grid()
-    longest = [min(30, max(6, *(len(row[c]) for row in grid))) for c in range(len(grid[0]))]
-    return [n / sum(longest) for n in longest]
 
 # ---------------------------------------------------------------- PDF
 
@@ -374,7 +324,6 @@ def html(page: Document, numbers: Sequence[Optional[int]] = ()) -> str:
             "diagram": lambda d: f"<figure>{diagram.svg_text(d)}</figure>",
             "chart": lambda c: f"<figure>{chart.to_svg_text(c)}</figure>",
             "code": code.html,
-            "photo": lambda data, p: _html_photo(data, p, share),
         }))
 
     out = []
@@ -395,17 +344,15 @@ def html(page: Document, numbers: Sequence[Optional[int]] = ()) -> str:
 def _html_sheet(sheet: paper.Sheet) -> str:
     """data-part, data-across and data-down let the editor move and resize parts on the preview."""
     def item(i: paper.Item) -> str:
-        width, height = paper.drawn(i) if i.part.diagram or i.part.chart or i.part.picture else (i.width, i.height)
+        width, height = paper.drawn(i) if i.part.diagram or i.part.chart else (i.width, i.height)
         drawing = f'<figure class="drawn" style="width:{width:.1f}mm;height:{height:.1f}mm">'
         pieces = _render(i.number, i.part, {
             "text": _html_text,
             "math": lambda m: "".join(map(to_mathml, math.formulas(m))),
             "table": lambda t: _html_table(t, i.height),
-            "diagram": lambda d: f"{drawing}{diagram.svg_text(d)}</figure>",
+            "diagram": lambda d: f"{drawing}{diagram.svg_text(d, 2)}</figure>",
             "chart": lambda c: f"{drawing}{chart.to_svg_text(c, _inches(i))}</figure>",
-            "code": lambda c: code.html(c, i.size),
-            "photo": lambda data, part: (f'{f"<figcaption>{escape(part.note)}</figcaption>" if part.note else ""}<img style="width:'
-                                         f'{width:.1f}mm" src="data:image/jpeg;base64,{base64.b64encode(data).decode()}">'),
+            "code": lambda c: code.html(c, i.size, paper.pitch(i) / paper.PT),
         })
         return (f'<div class="item" data-part="{i.number}" style="margin-top:{i.gap:.1f}mm;min-height:{i.height:.1f}mm;'
                 f'width:{i.width:.1f}mm;font-size:{i.size:.1f}pt">{"".join(pieces)}</div>')
@@ -419,12 +366,6 @@ def _html_sheet(sheet: paper.Sheet) -> str:
         lines.append(f'<div class="line" style="margin-top:{line.gap:.1f}mm;min-height:{line.height:.1f}mm">{"".join(columns)}</div>')
     return (f'<section class="sheet {"wide" if sheet.wide else "tall"}" data-across="{sheet.across:.2f}" data-down="{sheet.down:.2f}">'
             f'{"".join(lines)}</section>')
-
-
-def _html_photo(data: bytes, part: Document, column: float) -> str:
-    note = f"<figcaption>{escape(part.note)}</figcaption>" if part.note else ""
-    return (f'<figure>{note}<img style="width: {_share(part, column):.0%}" '
-            f'src="data:image/jpeg;base64,{base64.b64encode(data).decode()}"></figure>')
 
 
 def _html_text(t: Text, anchors: Optional[dict[int, str]] = None) -> str:
@@ -452,24 +393,18 @@ def _html_runs(block: Block) -> str:
 
 def _html_table(t: Table, height: float = 0) -> str:
     rows = []
-    tall = f' style="height:{height / len(t.rows):.1f}mm"' if height else ""
+    columns = "".join(f'<col style="width:{share:.2%}">' for share in column_shares(t)) if height else ""
+    talls = [f' style="height:{height * share:.1f}mm"' if height else "" for share in row_shares(t)]
     for r, row in enumerate(t.rows):
         tag = "td" if r else "th"
-        rows.append(f"<tr{tall}>" + "".join(f'<{tag} colspan="{c.colspan}" rowspan="{c.rowspan}" dir="auto">{escape(c.text)}</{tag}>' for c in row) + "</tr>")
-    return f"<table{' dir="rtl"' if table_is_rtl(t) else ''}>{''.join(rows)}</table>"
+        rows.append(f"<tr{talls[r]}>" + "".join(f'<{tag} colspan="{c.colspan}" rowspan="{c.rowspan}" dir="auto">{escape(c.text)}</{tag}>' for c in row) + "</tr>")
+    return f"<table{' dir="rtl"' if table_is_rtl(t) else ''}>{columns}{''.join(rows)}</table>"
 
 # ---------------------------------------------------------------- LaTeX
 
 
-def to_tex(page: Document, path: Path) -> Optional[Path]:
-    """One .tex file, or a .zip with the photos next to it: LaTeX cannot hold pictures itself."""
-    photos: dict[str, bytes] = {}
+def to_tex(page: Document, path: Path) -> None:
     titles = contents(page)
-
-    def photo(data: bytes, part: Document, share: float) -> str:
-        name = f"photo-{len(photos) + 1}.jpg"
-        photos[name] = data
-        return tikz.picture(name, _share(part, share), part.note)
 
     def column(parts: list, share: float) -> str:
         return "\n\n".join(piece for number, part in parts for piece in _render(number, part, {
@@ -479,19 +414,17 @@ def to_tex(page: Document, path: Path) -> Optional[Path]:
             "diagram": lambda d: tikz.diagram(d, 450 * share * 0.95),
             "chart": tikz.chart,
             "code": code.latex,
-            "photo": lambda data, p: photo(data, p, share),
         }))
 
     def item(i: paper.Item) -> str:
-        width, height = (x / paper.PT for x in paper.drawn(i)) if i.part.diagram or i.part.chart or i.part.picture else (0, 0)
+        width, height = (x / paper.PT for x in paper.drawn(i)) if i.part.diagram or i.part.chart else (0, 0)
         pieces = _render(i.number, i.part, {
             "text": lambda t: tikz.text(t, i.size),
             "math": lambda m: "\n".join(f"\\[\n{x}\n\\]" for x in math.formulas(m)),
             "table": lambda t: tikz.table(t, i.width / paper.PT, i.height / paper.PT, i.size, column_shares(t)),
             "diagram": lambda d: tikz.diagram(d, width, exact=True),
             "chart": lambda c: tikz.chart(c, width, height),
-            "code": code.latex,
-            "photo": lambda data, p: photo(data, p, width / (i.width / paper.PT) * (0.999 if p.box is None else p.box.w)),
+            "code": lambda c: tikz.code_size(i.size, paper.pitch(i) / paper.PT) + code.latex(c),
         })
         return tikz.sized("\n\n".join(pieces), i.width, min(i.size, 9) if i.part.chart else i.size)
 
@@ -516,29 +449,17 @@ def to_tex(page: Document, path: Path) -> Optional[Path]:
                 rest = l.rest
             body = "\n\n".join(out)
             pages.append(body if sheet.wide == sheets[0].wide else f"\\begin{{landscape}}\n{body}\n\\end{{landscape}}")
-        source = tikz.document("\n\n\\newpage\n".join(pages), "landscape,margin=1cm" if sheets[0].wide else "margin=1cm", exact=True)
+        source = tikz.document("\n\n\\newpage\n".join(pages), f"{'landscape,' if sheets[0].wide else ''}margin={paper.MARGIN:.0f}mm", exact=True)
     else:
         rows = [[(share, column(parts, share)) for share, parts in row] for row in _rows(page)]
         source = tikz.document(("\\tableofcontents\n\\newpage\n\n" if titles else "")
                                + "\n\n".join(row[0][1] if len(row) == 1 else tikz.side_by_side(row) for row in rows))
-    if not photos:
-        path.write_text(source, "utf-8")
-        return None
-    path = path.with_suffix(".zip")
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("page.tex", source)
-        for name, data in photos.items():
-            z.writestr(name, data)
-    return path
+    path.write_text(source, "utf-8")
 
 # ---------------------------------------------------------------- Markdown
 
 
 def to_md(page: Document, path: Path) -> None:
-    def photo(data: bytes, part: Document) -> str:
-        note = f"> {_md(part.note)}\n\n" if part.note else ""
-        return f"{note}![Photo of this part](data:image/jpeg;base64,{base64.b64encode(data).decode()})"
-
     convert = {
         "text": _md_text,
         "math": lambda m: "\n\n".join(f"$$\n{x}\n$$" for x in math.formulas(m)),
@@ -546,7 +467,6 @@ def to_md(page: Document, path: Path) -> None:
         "diagram": _mermaid,
         "chart": _md_chart,
         "code": code.markdown,
-        "photo": photo,
     }
     titles = contents(page).values()
     pieces = ["\n".join(["**Contents**\n", *(f"- [{_md(t)}](#{_slug(t)})" for t in titles)])] if titles else []

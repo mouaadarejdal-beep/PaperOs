@@ -15,7 +15,8 @@ from paperos.direction import without_marks
 from paperos.latex import canonical
 from paperos.model import LANGUAGES, Chart, Code, Diagram, Document, Look, Math, Node, Table, Text
 from paperos.reader import Reader, ReaderError
-from paperos.regions import combine, keep_photos
+from paperos.measure import shapes
+from paperos.regions import combine, leave_out_unread
 from paperos.syntax import describe, find_problem
 from paperos.values import parse_value
 
@@ -77,6 +78,7 @@ class CheckedReader:
         elif len(docs) > 1:
             best = _compare(*docs)
         if best.diagram:
+            best.diagram = shapes(best.diagram, image)
             ink.check(best, image)
         for part in best.parts or [best]:
             wrong = check_totals(part.table) if part.table else None
@@ -89,7 +91,7 @@ class CheckedReader:
             best.warnings += [w for w in part.warnings if w not in best.warnings]
             part.warnings = []
         if in_regions:
-            keep_photos(best, detail or image)
+            leave_out_unread(best)
         return best
 
 

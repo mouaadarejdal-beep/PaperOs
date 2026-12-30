@@ -116,11 +116,6 @@ def _runs(block: Block) -> str:
     return "".join(out).strip()
 
 
-def picture(name: str, share: float, note: str) -> str:
-    caption = f"\\textit{{{_tex(note)}}}\\\\[4pt]\n" if note else ""
-    return f"\\begin{{center}}\n{caption}\\includegraphics[width={share:.2f}\\linewidth]{{{name}}}\n\\end{{center}}"
-
-
 def side_by_side(columns: list[tuple[float, str]]) -> str:
     boxes = [f"\\begin{{minipage}}[t]{{{share * 0.96:.3f}\\linewidth}}\n{body}\n\\end{{minipage}}" for share, body in columns]
     return "\\hfill\n".join(boxes)
@@ -129,6 +124,10 @@ def side_by_side(columns: list[tuple[float, str]]) -> str:
 def column(before: float, width: float, body: str) -> str:
     """One column of a line, in mm. Its top is at the top of the line."""
     return f"\\hspace*{{{before:.1f}mm}}\\begin{{minipage}}[t]{{{width:.1f}mm}}\\vspace{{0pt}}\n{body}\n\\end{{minipage}}"
+
+
+def code_size(size: float, pitch: float) -> str:
+    return f"\\lstset{{basicstyle=\\ttfamily\\fontsize{{{size:.1f}}}{{{pitch:.1f}}}\\selectfont}}\n"
 
 
 def sized(body: str, width: float, size: float) -> str:
@@ -235,13 +234,13 @@ class _Canvas:
 
 
 def diagram(d: Diagram, width: float = 450, exact: bool = False) -> str:
-    x0, y0, x1, y1 = diagrams.bounds(d)
+    x0, y0, x1, y1 = diagrams.bounds(d, 2 if exact else diagrams.PAD)
     scale = min(0.6, width / (x1 - x0), 620 / (y1 - y0))
     if exact:
         scale = width / (x1 - x0)
     canvas = _Canvas(scale)
     diagrams.draw(d, canvas)
-    size = diagrams.FONT_SIZE * scale
+    size = diagrams.font_size(d) * scale
     drawing = (f"\\definecolor{{ink}}{{HTML}}{{{diagrams.INK[1:].upper()}}}\n"
             f"\\begin{{tikzpicture}}[x={scale:.3f}pt,y=-{scale:.3f}pt,font=\\fontsize{{{size:.1f}}}{{{size * 1.2:.1f}}}\\selectfont]\n"
                + "\n".join(canvas.parts) + "\n\\end{tikzpicture}")

@@ -51,12 +51,34 @@ function defineShapes() {
   });
 }
 
-function element(n) {
+// One letter size for the whole diagram, worked out as in exporters/diagram.py: the largest with which every label fits.
+function letterSize(nodes) {
+  const labels = nodes.filter((n) => n.text?.trim() && n.shape !== "person");
+  if (!labels.some((n) => n.shape !== "text")) return 17;
+  const fits = (n, size) => {
+    const room = n.shape === "ellipse" ? n.w * 0.8 : n.shape === "diamond" ? n.w * 0.65 : n.shape === "text" ? n.w * 1.15 : n.w - 8;
+    const wide = (words) => words.length * size * 0.56;
+    let lines = 0, longest = 0;
+    for (const paragraph of n.text.split("\n")) {
+      let line = "";
+      for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+        longest = Math.max(longest, wide(word));
+        if (line && wide(`${line} ${word}`) > room) { lines++; line = word; } else line = line ? `${line} ${word}` : word;
+      }
+      if (line) lines++;
+    }
+    return longest <= room && lines * size * 1.24 <= n.h * ({ ellipse: 0.75, diamond: 0.6, text: 1.3 }[n.shape] || 0.9);
+  };
+  for (let size = 22; size > 9; size--) if (labels.every((n) => fits(n, size))) return size;
+  return 9;
+}
+
+function element(n, size = 17) {
   const { shapes } = joint;
   const ink = n.stroke || INK;
   const hollow = n.shape === "ellipse" && !n.text; // Venn circles must not hide each other
   const body = { stroke: ink, strokeWidth: 1.5, fill: hollow ? (n.fill || "transparent") : (n.fill || "#ffffff"), fillOpacity: hollow && n.fill ? 0.35 : 1 };
-  const label = { text: n.text, fill: ink, fontSize: 17, fontFamily: FONT, textWrap: { width: "calc(w-12)", height: null } };
+  const label = { text: n.text, fill: ink, fontSize: size, fontFamily: FONT, textWrap: { width: "calc(w-12)", height: null } };
   const common = { id: `n:${n.id}`, position: { x: n.x, y: n.y }, size: { width: n.w, height: n.h } };
   switch (n.shape) {
     case "rounded": return new shapes.standard.Rectangle({ ...common, attrs: { body: { ...body, rx: 10, ry: 10 }, label } });
@@ -66,7 +88,7 @@ function element(n) {
       label: { ...label, textWrap: { width: "calc(0.65*w)" } } } });
     case "cylinder": return new shapes.standard.Cylinder({ ...common, attrs: { body, top: { ...body }, label } });
     case "person": return new joint.shapes.paperos.Person({ ...common, attrs: { head: { stroke: ink, fill: n.fill || "#ffffff" }, body: { stroke: ink },
-      label: { text: n.text, fill: ink } } });
+      label: { text: n.text, fill: ink, fontSize: size } } });
     case "text": return new shapes.standard.Rectangle({ ...common, attrs: { body: { fill: n.fill || "transparent", stroke: "none" }, label } });
     default: return new shapes.standard.Rectangle({ ...common, attrs: { body, label } });
   }
@@ -141,8 +163,8 @@ export function diagram(doc, box, changed) {
   let drawing = false;
   function draw() {
     drawing = true;
-    const ids = new Set(d.nodes.map((n) => n.id));
-    graph.resetCells([...d.nodes.map(element),
+    const ids = new Set(d.nodes.map((n) => n.id)), size = letterSize(d.nodes);
+    graph.resetCells([...d.nodes.map((n) => element(n, size)),
       ...d.edges.map((e, i) => (ids.has(e.source) && ids.has(e.target) ? link(e, i) : null)).filter(Boolean)]);
     drawing = false;
     for (const n of d.nodes) paper.findViewByModel(`n:${n.id}`)?.el.classList.toggle("unsure", n.confidence < UNSURE_BELOW);

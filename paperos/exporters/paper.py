@@ -1,23 +1,21 @@
 """The page as it was on paper: every part gets the place, size and letter size it had on the photo, in millimetres.
 
 The parts still flow from top to bottom (typed text is never cut off or covered), with the gaps they had on paper."""
-import base64
-import io
 import math
 import re
 from dataclasses import dataclass, field
 from statistics import median
 from typing import Optional
 
-from PIL import Image
-
 from paperos.exporters.diagram import bounds
 from paperos.exporters.text import HEADING
 from paperos.layout import layout
-from paperos.model import Document, Text
+from paperos.model import Document, Table, Text
 
 A4 = (210.0, 297.0)
-MARGIN = 10.0  # the least white space around the page
+MARGIN = 5.0  # the least white space around the page: what most printers can reach
+MONO = 0.605  # the width of a letter of code, for each point of its size: Courier, the widest one a computer may use
+FRAME = 7.0  # the frame around code, in mm: both sides together
 PT = 25.4 / 72  # one point in mm
 BETWEEN = 4.0  # gap for parts whose place is not known
 LETTER = 0.5  # the width of an average letter, for each point of its size
@@ -187,19 +185,42 @@ def _letters(item: Item) -> float:
     """The letter size that makes the typed part as large as the written one."""
     p, width, height = item.part, item.width, item.height
     if p.text and height:
-        return next((s / 2 for s in range(36, 16, -1) if text_height(p.text, width, s / 2) - 0.6 * s / 2 * PT <= height * 1.05), 8.0)  # the box on the photo ends at the ink
+        return next((s / 2 for s in range(60, 16, -1) if text_height(p.text, width, s / 2) - 0.6 * s / 2 * PT <= height * 1.05), 8.0)  # the box on the photo ends at the ink
     if p.math and height:
         n = max(1, len(p.math.equations))
         longest = max((len(re.sub(r"\\[a-zA-Z]+|[{}^_\s]", "x", e.latex).replace("xx", "x")) for e in p.math.equations), default=1)
-        return min(22.0, max(9.0, min(height / n / 2.4, width / longest / 0.6) / PT))
+        return min(32.0, max(9.0, min(height / n / 2.4, width / longest / 0.6) / PT))
     if p.code and height:
         longest = max((len(x.text) for x in p.code.lines), default=1)
-        return min(12.0, max(6.5, min(height / max(1, len(p.code.lines)) / 1.3, width / max(1, longest) / 0.6) / PT))
+        return min(28.0, max(6.5, min((height - FRAME) / max(1, len(p.code.lines)) / 1.2, (width - FRAME) / max(1, longest) / MONO) / PT))
     if p.table and height:
         grid = p.table.grid()
-        longest = max((len(word) for row in grid for cell in row for word in cell.split()), default=1)
-        return min(16.0, max(7.0, min(height / len(grid) * 0.55, width / len(grid[0]) / max(1, longest) / 0.62) / PT))
+        # Every column must hold its longest word; a cell has a little white space on both sides.
+        across = min(width * share / (max((len(word) for row in grid for word in row[c].split()), default=1) + 1.5)
+                     for c, share in enumerate(column_shares(p.table)))
+        return min(24.0, max(7.0, min(height * min(row_shares(p.table)) * 0.55, across / 0.58) / PT))
     return 11.0
+
+
+def column_shares(table: Table) -> list[float]:
+    """As measured on the photo. Otherwise columns are equal, but one with much longer text gets more room."""
+    grid = table.grid()
+    if len(table.widths) == len(grid[0]):
+        return [w / sum(table.widths) for w in table.widths]
+    longest = [min(30, max(6, *(len(row[c]) for row in grid))) for c in range(len(grid[0]))]
+    return [n / sum(longest) for n in longest]
+
+
+def row_shares(table: Table) -> list[float]:
+    rows = len(table.grid())
+    return [h / sum(table.heights) for h in table.heights] if len(table.heights) == rows else [1 / rows] * rows
+
+
+def pitch(item: Item) -> float:
+    """From one line of code to the next, in mm: as on paper, within what reads well."""
+    letters = item.size * PT
+    lines = max(1, len(item.part.code.lines))
+    return min(2.4 * letters, max(1.2 * letters, (item.height - FRAME) / lines)) if item.height else 1.3 * letters
 
 
 def _same_letters(items: list[Item]) -> None:
@@ -213,35 +234,27 @@ def _same_letters(items: list[Item]) -> None:
 
 
 def drawn(item: Item) -> tuple[float, float]:
-    """Width and height of a diagram, a chart or a photo, in mm."""
-    if item.part.diagram and item.part.show != "photo":
-        x0, y0, x1, y1 = bounds(item.part.diagram)
+    """Width and height of a diagram or a chart, in mm."""
+    if item.part.diagram:
+        x0, y0, x1, y1 = bounds(item.part.diagram, 2)
         shape = (y1 - y0) / (x1 - x0)
-    elif item.part.picture and (item.part.show == "photo" or item.part.type == "image"):
-        try:
-            with Image.open(io.BytesIO(base64.b64decode(item.part.picture))) as image:  # reads the size only
-                shape = image.height / image.width
-        except (ValueError, OSError, SyntaxError, Image.DecompressionBombError):
-            shape = 0.6  # the exporter reports the damaged photo
     else:
         shape = item.height / item.width if item.height else 0.6
     if not item.height:
         width = min(item.width, 250 / shape)
         return width, width * shape
-    width = min(item.width, item.height * 1.1 / shape)
+    width = min(item.width, item.height / shape)
     return width, width * shape
 
 
 def _filled(item: Item) -> float:
     p = item.part
-    if p.show == "both":
-        return item.height * 2
-    if p.show == "photo" or p.type in ("diagram", "chart", "image"):
+    if p.type in ("diagram", "chart"):
         return drawn(item)[1]
     if p.text:
         return text_height(p.text, item.width, item.size)
     if p.math:
         return len(p.math.equations) * item.size * PT * 2.6
     if p.code:
-        return len(p.code.lines) * item.size * PT * 1.3 + 4
+        return len(p.code.lines) * pitch(item) + FRAME
     return item.height

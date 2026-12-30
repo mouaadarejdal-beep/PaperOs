@@ -24,7 +24,6 @@ math {{ font-size: 15pt; margin: 12pt 0; break-inside: avoid; }}
 figure {{ margin: 14pt 0; text-align: center; break-inside: avoid; }}
 .row {{ display: grid; gap: 0 8mm; align-items: start; }}
 figure img {{ max-width: 100%; max-height: 220mm; }}
-figcaption {{ color: #b45309; font-style: italic; margin-bottom: 4pt; }}
 figure svg {{ max-width: 100%; max-height: 220mm; height: auto; }}
 table {{ border-collapse: collapse; margin: 14pt 0; }}
 td, th {{ border: 1px solid #555; padding: 4pt 8pt; text-align: start; }}
@@ -36,8 +35,8 @@ tr {{ break-inside: avoid; }}
   border-bottom: .5pt solid #ddd; }}
 .contents b {{ font-weight: normal; }}
 /* One sheet per photo, with the sizes of the paper (paper.py). */
-@page tall {{ size: A4 portrait; margin: 10mm; }}
-@page wide {{ size: A4 landscape; margin: 10mm; }}
+@page tall {{ size: A4 portrait; margin: 5mm; }}
+@page wide {{ size: A4 landscape; margin: 5mm; }}
 .sheet {{ page: tall; line-height: 1.3; }}
 .sheet.wide {{ page: wide; }}
 .sheet + .sheet {{ break-before: page; }}
@@ -50,10 +49,10 @@ tr {{ break-inside: avoid; }}
 .sheet figure {{ margin: 0; }}
 .sheet .drawn svg {{ width: 100%; height: 100%; max-height: none; }}
 .sheet img {{ display: block; max-height: none; }}
-.sheet table {{ width: 100%; margin: 0; }}
+.sheet table {{ width: 100%; margin: 0; table-layout: fixed; }}
 .sheet td, .sheet th {{ padding: 0 .5em; }}
 .sheet pre {{ margin: 0; }}
-@media screen {{ .sheet {{ box-sizing: border-box; width: 210mm; min-height: 297mm; padding: 10mm; }} .sheet.wide {{ width: 297mm; min-height: 210mm; }} }}
+@media screen {{ .sheet {{ box-sizing: border-box; width: 210mm; min-height: 297mm; padding: 5mm; }} .sheet.wide {{ width: 297mm; min-height: 210mm; }} }}
 </style></head><body>{body}</body></html>"""
 
 

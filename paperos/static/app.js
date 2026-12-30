@@ -186,6 +186,7 @@ async function openPage(id) {
   state.turn++;
   showError();
   const { doc, ...rest } = page;
+  if (doc.parts) doc.parts = doc.parts.filter((part) => part.type !== "image"); // pages saved before photo pieces were dropped
   // Another type can still be chosen: the kept photos are read again.
   state.files = await Promise.all(page.images.map(async (src, i) =>
     new File([await (await fetch(src)).blob()], `${page.file || page.title}${i ? `-${i + 1}` : ""}.jpg`, { type: "image/jpeg" })));
@@ -287,7 +288,7 @@ function showDocument(formats, partFormats) {
     ...overleaf);
 }
 
-// Overleaf opens a project from a form posted to it; the LaTeX file (or the .zip with its photos) goes as a data URL.
+// Overleaf opens a project from a form posted to it; the LaTeX file goes as a data URL.
 // Nothing is sent until the user clicks, and then only to Overleaf.
 function openInOverleaf(getDocument) {
   const button = document.createElement("button");
@@ -304,7 +305,6 @@ function openInOverleaf(getDocument) {
       const answer = await ask("/api/export/tex", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(getDocument()),
       });
-      const zip = /\.zip"/.test(answer.headers.get("Content-Disposition")); // a page with photos
       const blob = await answer.blob();
       const data = await new Promise((done, fail) => {
         const reader = new FileReader();
@@ -312,9 +312,7 @@ function openInOverleaf(getDocument) {
         reader.onerror = fail;
         reader.readAsDataURL(blob);
       });
-      const fields = zip
-        ? { snip_uri: `data:application/zip;base64,${data}`, main_document: "page.tex" }
-        : { snip_uri: `data:application/x-tex;base64,${data}`, snip_name: "main.tex" };
+      const fields = { snip_uri: `data:application/x-tex;base64,${data}`, snip_name: "main.tex" };
       if (/[\u0590-\u08ff]/.test(JSON.stringify(getDocument()))) fields.engine = "xelatex"; // Arabic
       const form = Object.assign(document.createElement("form"), {
         method: "post", action: "https://www.overleaf.com/docs", target: "_blank", hidden: true,
@@ -364,7 +362,7 @@ async function save(doc, format, button, suffix) {
     if (answer.headers.get("Content-Type").startsWith("text/html")) return print(await answer.text());
     const link = document.createElement("a");
     link.href = URL.createObjectURL(await answer.blob());
-    const extension = answer.headers.get("Content-Disposition").match(/\.(\w+)"/)[1]; // LaTeX with photos is a zip
+    const extension = answer.headers.get("Content-Disposition").match(/\.(\w+)"/)[1];
     link.download = `${state.files[0].name.replace(/\.[^.]*$/, "")}${suffix}.${extension}`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
