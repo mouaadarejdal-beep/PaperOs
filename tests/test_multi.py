@@ -111,7 +111,7 @@ def test_cli_turns_several_photos_into_one_word_file(fake_reader, tmp_path):
 
 def test_browser_several_photos(page, fake_reader, tmp_path):
     fake_reader(NOTES)
-    page.set_input_files("input[type=file]", [SAMPLES / "code" / "generated-python.jpg", SAMPLES / "code" / "generated-java.jpg"])
+    page.set_input_files("#drop input", [SAMPLES / "code" / "generated-python.jpg", SAMPLES / "code" / "generated-java.jpg"])
     page.wait_for_selector("#review .part")
     assert page.locator("#work figure img").count() == 2
     titles = page.locator("#review .part h2").all_inner_texts()

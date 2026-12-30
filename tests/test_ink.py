@@ -127,7 +127,7 @@ def test_a_bad_drawio_file_is_refused_in_plain_words(xml):
 
 def show(page, fake_reader):
     fake_reader(Document(type="diagram", diagram=CURVED))
-    page.set_input_files("input[type=file]", SAMPLES / "whiteboard" / "wb-flowchart.jpg")
+    page.set_input_files("#drop input", SAMPLES / "whiteboard" / "wb-flowchart.jpg")
     page.wait_for_selector("#review .board .joint-link")
 
 

@@ -20,7 +20,7 @@ def posted(page, document, fake_reader) -> dict:
         route.fulfill(status=200, content_type="text/html", body="<p>Overleaf</p>")
 
     page.context.route(OVERLEAF, catch)
-    page.set_input_files("input[type=file]", PHOTO)
+    page.set_input_files("#drop input", PHOTO)
     page.wait_for_selector("button[data-format=overleaf]")
     with page.context.expect_page() as tab:
         page.click("button[data-format=overleaf]")
@@ -51,6 +51,6 @@ def test_page_with_photos_opens_as_a_zip(page, fake_reader):
 
 def test_no_overleaf_button_without_latex(page, fake_reader):
     fake_reader(Document(type="text", text=Text(blocks=[Block(text="Hello")])))
-    page.set_input_files("input[type=file]", PHOTO)
+    page.set_input_files("#drop input", PHOTO)
     page.wait_for_selector("#exports button")
     assert page.locator("button[data-format=overleaf]").count() == 0

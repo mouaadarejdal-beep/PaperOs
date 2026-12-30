@@ -2,6 +2,7 @@ google-genai
 pydantic>=2
 python-dotenv
 pillow
+pi-heif
 numpy
 opencv-python-headless
 openpyxl

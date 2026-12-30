@@ -30,7 +30,7 @@ export function reorder(parts, part) {
 export function sheets(doc, changed, names) {
   const box = make("div", { className: "sheets-view" });
   const pages = make("div", { className: "pages" });
-  const hint = make("span", { className: "hint", textContent: "Drag a part to move it, drag its corner to resize it." });
+  const hint = make("span", { className: "hint", textContent: "Drag a part to move it, its corner to resize it. Double-click to edit it." });
   const select = make("select", { ariaLabel: "Page layout" },
     make("option", { value: "paper", textContent: "Same sizes as the paper" }),
     make("option", { value: "clean", textContent: "Clean document" }));
@@ -39,7 +39,7 @@ export function sheets(doc, changed, names) {
   box.append(make("div", { className: "tools" }, select, hint), pages);
 
   const views = new Map(); // photo -> { frame, shell, layer, turn }
-  let timer;
+  let timer, picked = null; // with a finger, the first tap picks a part and the next drag moves it; other drags scroll
   function refresh() {
     clearTimeout(timer);
     timer = setTimeout(draw, 250);
@@ -89,8 +89,15 @@ export function sheets(doc, changed, names) {
       const part = parts[Number(el.dataset.part) - 1], r = el.getBoundingClientRect();
       const handle = make("div", { className: "spot", title: names[part.type] || "" }, make("i"));
       handle.dataset.kind = part.type;
+      handle.classList.toggle("picked", part === picked);
+      handle.onclick = () => {
+        if (part === picked) return;
+        picked = part;
+        for (const other of box.querySelectorAll(".spot")) other.classList.toggle("picked", other === handle);
+      };
       Object.assign(handle.style, { left: `${r.left / width * 100}%`, top: `${r.top / height * 100}%`,
         width: `${r.width / width * 100}%`, height: `${r.height / height * 100}%` });
+      handle.ondblclick = () => box.dispatchEvent(new CustomEvent("pick", { detail: part }));
       handle.onpointerdown = (e) => drag(e, handle, part, across * v.shell.clientWidth / width, down * v.shell.clientWidth / width);
       return handle;
     }));
@@ -98,7 +105,7 @@ export function sheets(doc, changed, names) {
 
   // `across` and `down`: pixels on the screen for the full width and height of the photo.
   function drag(e, handle, part, across, down) {
-    if (e.button || !part.box) return;
+    if (e.button || !part.box || (e.pointerType === "touch" && part !== picked)) return;
     e.preventDefault();
     const sizing = e.target.tagName === "I", start = { ...part.box };
     const size = { w: handle.offsetWidth, h: handle.offsetHeight };
@@ -117,7 +124,6 @@ export function sheets(doc, changed, names) {
       handle.classList.remove("active");
       if (!moved || u.type === "pointercancel") {
         if (moved) refresh();
-        else if (!sizing) box.dispatchEvent(new CustomEvent("pick", { detail: part }));
         return;
       }
       const dx = (u.clientX - e.clientX) / across, dy = (u.clientY - e.clientY) / down, b = part.box;

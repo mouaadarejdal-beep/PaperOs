@@ -7,7 +7,7 @@ PHOTO = SAMPLES / "whiteboard" / "wb-flowchart.jpg"
 
 def read(page, fake_reader, document):
     fake_reader(document)
-    page.set_input_files("input[type=file]", PHOTO)
+    page.set_input_files("#drop input", PHOTO)
     page.wait_for_selector("#review > *")
     page.wait_for_function("document.querySelector('#saved').textContent.startsWith('Saved')")
 

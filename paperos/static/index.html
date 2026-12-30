@@ -2,7 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fbf7f1">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
 <title>PaperOS: paper, made editable</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M7 3h13l6 6v20H7z' fill='%23f2a65a'/><path d='M11 16c3-3 6 3 10 0M11 22c3-3 6 3 10 0' stroke='%231d1a17' stroke-width='2' fill='none' stroke-linecap='round'/></svg>">
 <link rel="stylesheet" href="vendor/quill/quill.snow.css">
@@ -100,7 +103,7 @@
 
   <section id="start">
     <label id="drop">
-      <input type="file" accept="image/*" multiple>
+      <input type="file" accept="image/*,.heic,.heif" multiple>
       <span class="sheets" aria-hidden="true">
         <svg viewBox="0 0 120 100"><g fill="#fff" stroke="#1d1a17" stroke-width="2" stroke-linejoin="round">
           <path class="back" d="M18 14 66 8l8 70-48 6z"/><path class="front" d="M50 18l50 4-6 70-50-4z"/></g>
@@ -112,6 +115,12 @@
         Several photos at once become one document, in the order you pick them.</span>
       <span class="button dark">Upload</span>
     </label>
+    <label id="camera" class="button dark big">Take a photo
+      <input type="file" accept="image/*" capture="environment"></label>
+    <div id="tray" hidden>
+      <ul></ul>
+      <button type="button" class="dark"></button>
+    </div>
     <p class="small">Diagrams, equations, charts, tables, text, code, or all of them on one page.</p>
   </section>
 

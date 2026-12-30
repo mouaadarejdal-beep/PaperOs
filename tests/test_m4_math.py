@@ -114,7 +114,7 @@ def test_reads_that_disagree_are_flagged():
 
 def test_browser_edit_equation(page, fake_reader, tmp_path):
     fake_reader(Document(type="math", math=MATH))
-    page.set_input_files("input[type=file]", SAMPLES / "equations" / "generated-sum.jpg")
+    page.set_input_files("#drop input", SAMPLES / "equations" / "generated-sum.jpg")
     page.wait_for_selector("#review math-field")
     field = page.locator("#review math-field").first
     field.click()

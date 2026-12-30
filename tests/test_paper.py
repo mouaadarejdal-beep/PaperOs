@@ -107,7 +107,7 @@ def test_latex_compiles_with_sizes(tmp_path):
 
 def test_browser_move_and_resize_on_the_page(page, fake_reader):
     fake_reader(portrait())
-    page.set_input_files("input[type=file]", SAMPLES / "whiteboard" / "wb-flowchart.jpg")
+    page.set_input_files("#drop input", SAMPLES / "whiteboard" / "wb-flowchart.jpg")
     spot = page.locator(".spot[data-kind=table]")
     spot.wait_for()
     order = lambda: page.locator("#review .part h2").all_inner_texts()

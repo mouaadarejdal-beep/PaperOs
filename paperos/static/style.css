@@ -136,7 +136,7 @@ main > section { display: none; flex: 1; min-width: 0; }
   gap: 8px; cursor: pointer; border: 2px dashed #d6cbbb; border-radius: 24px; background: var(--sheet); transition: border-color .2s, background .2s, transform .3s var(--ease); }
 #drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
 #drop strong { font-family: var(--serif); font-weight: 400; font-size: clamp(28px, 3.6vw, 40px); margin-top: 8px; }
-#drop .hint { color: var(--muted); }
+#drop .hint, #start > .small { color: var(--muted); text-align: center; }
 #drop .button { margin-top: 14px; pointer-events: none; }
 #drop:hover, #drop.over { border-color: var(--peach-deep); background: #fffaf3; }
 #drop.over { transform: scale(1.01); }
@@ -320,12 +320,13 @@ math-field::part(menu-toggle) { display: none; }
 .paper-sheet { position: relative; overflow: hidden; background: #fff; border-radius: 6px; box-shadow: 0 0 0 1px var(--rule), var(--shadow); aspect-ratio: 210 / 297; }
 .paper-sheet iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
 .layer { position: absolute; inset: 0; }
-.spot { position: absolute; border-radius: 4px; cursor: grab; touch-action: none; transition: box-shadow .15s; }
+.spot { position: absolute; border-radius: 4px; cursor: grab; transition: box-shadow .15s; }
+.spot.picked { touch-action: none; box-shadow: 0 0 0 2px #5b3df5; background: #5b3df50f; }
 .spot:hover, .spot.active { box-shadow: 0 0 0 2px #5b3df5; background: #5b3df50f; }
 .spot.active { cursor: grabbing; z-index: 2; }
 .spot i { position: absolute; right: -6px; bottom: -6px; width: 16px; height: 16px; border-radius: 50%; border: 2px solid #fff; background: #5b3df5; cursor: nwse-resize; opacity: 0; }
 .spot:hover i, .spot.active i { opacity: 1; }
-@media (hover: none) { .spot i { opacity: .7; } }
+@media (hover: none) { .spot:not(.picked) i { display: none; } .spot.picked i { opacity: 1; width: 24px; height: 24px; right: -10px; bottom: -10px; } }
 /* My pages (library.js) */
 [data-view=library] #library { display: block; max-width: 1100px; margin: 0 auto; width: 100%; }
 #library h2 { font-size: 44px; margin: 10px 0 0; }
@@ -339,3 +340,28 @@ math-field::part(menu-toggle) { display: none; }
 .cards .hint { margin: 0 6px 4px; font-size: 13px; display: flex; align-items: center; justify-content: space-between; }
 .cards .hint button { padding: 2px 10px; font-size: 13px; }
 #saved { margin: 0; }
+/* Phones */
+#camera { display: none; position: relative; overflow: hidden; }
+#camera input { position: absolute; inset: 0; opacity: 0; width: 100%; font-size: 0; }
+@media (pointer: coarse) { #camera:not([hidden]) { display: block; } }
+#tray { display: grid; gap: 12px; justify-items: center; }
+#tray ul { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 0; padding: 0; }
+#tray li { position: relative; }
+#tray img { display: block; width: 84px; height: 112px; object-fit: cover; border-radius: 10px; box-shadow: var(--shadow); }
+#tray li button { position: absolute; top: -8px; right: -8px; padding: 0; width: 28px; height: 28px; }
+@media (max-width: 620px) {
+  main { padding: 0 12px 16px; }
+  header { padding: 10px 8px; padding-top: max(10px, env(safe-area-inset-top)); }
+  .pill { gap: 2px; padding-left: 12px; }
+  .pill .brand, .pill #mine, .pill .go, .pill #again { white-space: nowrap; }
+  #drop { min-height: 260px; }
+  [data-view=start] #start { justify-content: flex-start; }
+  #result { padding: 14px 12px 4px; border-radius: 18px; }
+  #exports { position: static; }
+  input, select, textarea, math-field, #review td { font-size: 16px; } /* iPhones zoom in on anything smaller */
+  .board { height: 70vh; }
+  .board .shapes { top: 54px; left: 10px; transform: none; flex-direction: column; }
+  .board .help { display: none; }
+  .sheets-view .hint { flex-basis: 100%; }
+  .hero { padding: 100px 16px 32px; border-radius: 22px; }
+}

@@ -183,7 +183,7 @@ def test_a_single_part_becomes_that_type(fake_reader):
 
 def test_browser_review_and_download(page, fake_reader, tmp_path):
     fake_reader(PAGE)
-    page.set_input_files("input[type=file]", GENERATED)
+    page.set_input_files("#drop input", GENERATED)
     page.wait_for_selector("#review .part .board .joint-element")
     assert page.locator("#kind").input_value() == "mixed" and page.locator("#review .part").count() == 6
     page.locator("#review .part").nth(0).locator(".ql-editor > *").first.click()

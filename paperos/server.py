@@ -10,6 +10,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from pi_heif import register_heif_opener
 from PIL import Image
 from pydantic import BaseModel, Field
 
@@ -21,6 +22,7 @@ from paperos.pipeline import MAX_PHOTOS, read_photo, read_photos
 from paperos.reader import ReaderError
 from paperos.syntax import find_problem
 
+register_heif_opener()  # iPhone photos
 MAX_BYTES = 25 * 1024 * 1024
 app = FastAPI(title="PaperOS")
 
@@ -36,7 +38,7 @@ def _open(file: UploadFile, number: Optional[int] = None) -> Image.Image:
         return image
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
         what = f"{which} is not" if number else "This file is not"
-        raise HTTPException(400, f"{what} an image PaperOS can open. Use JPG, PNG or WebP.")
+        raise HTTPException(400, f"{what} an image PaperOS can open. Use JPG, PNG, WebP or HEIC.")
 
 
 def _stream(data: bytes, media_type: str, headers: Optional[dict] = None) -> StreamingResponse:

@@ -9,7 +9,7 @@ from paperos.model import Cell, Document, Table
 def editor(page, fake_reader):
     def use(rows):
         fake_reader(Document(type="table", table=Table(rows=rows)))
-        page.set_input_files("input[type=file]", SAMPLES / "whiteboard" / "wb-flowchart.jpg")
+        page.set_input_files("#drop input", SAMPLES / "whiteboard" / "wb-flowchart.jpg")
         page.wait_for_selector("#review table")
         return page
     return use

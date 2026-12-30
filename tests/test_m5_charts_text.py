@@ -114,7 +114,7 @@ def test_disagreements_are_flagged():
 
 def test_browser_edit_chart(page, fake_reader, tmp_path):
     fake_reader(Document(type="chart", chart=CHART))
-    page.set_input_files("input[type=file]", SAMPLES / "charts" / next(iter(CHARTS)))
+    page.set_input_files("#drop input", SAMPLES / "charts" / next(iter(CHARTS)))
     page.wait_for_selector("#review .preview svg")
     cell = page.locator("#review table tr").nth(1).locator("td").nth(1)
     cell.fill("14,5")
@@ -126,7 +126,7 @@ def test_browser_edit_chart(page, fake_reader, tmp_path):
 
 def test_browser_edit_text(page, fake_reader, tmp_path):
     fake_reader(Document(type="text", text=TEXT))
-    page.set_input_files("input[type=file]", SAMPLES / "text" / next(iter(TEXTS)))
+    page.set_input_files("#drop input", SAMPLES / "text" / next(iter(TEXTS)))
     page.wait_for_selector("#review .ql-editor")
     page.locator("#review .ql-editor > *").nth(1).click()
     page.keyboard.press("End")

@@ -396,7 +396,7 @@ def test_latex_with_photos_downloads_as_zip(gemini):
 
 def test_browser_shows_the_photo_and_lets_the_user_choose(page, gemini, tmp_path):
     gemini(FARADAY, lambda kind, size: shapes([("c", "", "rectangle", [20, 20, 980, 980])]))
-    page.set_input_files("input[type=file]", CHART_PAGE)
+    page.set_input_files("#drop input", CHART_PAGE)
     page.wait_for_selector("#review .part .kept img")
     assert page.locator("#review .kept img").count() == 2 and page.locator("#review .note.unsure").count() == 2
     page.locator("#review .part").nth(0).locator("select[aria-label='Keep']").select_option("photo")

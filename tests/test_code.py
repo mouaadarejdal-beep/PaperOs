@@ -288,7 +288,7 @@ def test_browser_code_editor(page, fake_reader, tmp_path):
     shown = PY.model_copy(deep=True)
     shown.lines[2].confidence = 0.5
     fake_reader(doc(shown))
-    page.set_input_files("input[type=file]", SAMPLES / "code" / "generated-python.jpg")
+    page.set_input_files("#drop input", SAMPLES / "code" / "generated-python.jpg")
     page.wait_for_selector("#review .CodeMirror")
     expect(page.locator(".CodeMirror-linebackground.unsure")).to_have_count(1)  # drawn once the editor is visible
     expect(page.locator("#doubts")).to_have_text("1 to check")

@@ -326,8 +326,37 @@ function reset(to = "start") {
   view(to);
 }
 
-const input = $("input[type=file]");
-const images = (files) => [...files].filter((f) => f.type.startsWith("image/"));
+const input = $("#drop input");
+// Windows does not know what an iPhone photo (.heic) is, so its type is empty there.
+const images = (files) => [...files].filter((f) => f.type.startsWith("image/") || /\.hei[cf]$/i.test(f.name));
+
+// Phone camera: one shot at a time, so the pages wait in a tray until they are all there.
+const shots = [];
+function showTray() {
+  $("#tray").hidden = !shots.length;
+  $("#tray ul").replaceChildren(...shots.map((shot, i) => {
+    const img = Object.assign(document.createElement("img"), { src: URL.createObjectURL(shot), alt: `Page ${i + 1}` });
+    img.onload = () => URL.revokeObjectURL(img.src);
+    const gone = Object.assign(document.createElement("button"), { type: "button", textContent: "\u00d7", ariaLabel: `Remove page ${i + 1}` });
+    gone.onclick = () => { shots.splice(i, 1); showTray(); };
+    const li = document.createElement("li");
+    li.append(img, gone);
+    return li;
+  }));
+  $("#tray > button").textContent = shots.length > 1 ? `Read ${shots.length} pages` : "Read this page";
+  $("#camera").firstChild.textContent = shots.length ? "Take the next page" : "Take a photo";
+  $("#camera").classList.toggle("dark", !shots.length);
+  $("#camera").hidden = shots.length >= MAX_PHOTOS;
+}
+$("#camera input").onchange = (e) => {
+  shots.push(...images(e.target.files));
+  e.target.value = "";
+  showTray();
+};
+$("#tray > button").onclick = () => { read(shots.splice(0)); showTray(); };
+$("#busy-photo").onerror = () => { $("#busy-photo").hidden = true; }; // not every browser can show .heic
+$("#busy-photo").onload = () => { $("#busy-photo").hidden = false; };
+if ("serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
 input.onchange = () => {
   const files = images(input.files);
   input.value = ""; // so that the same file can be chosen again
@@ -350,9 +379,13 @@ $("#kind").onchange = (e) => read(state.files, e.target.value);
 $("#again").onclick = () => reset("start");
 $("#home").onclick = () => reset("landing");
 for (const button of document.querySelectorAll(".go")) button.onclick = () => view("start");
-if (location.hash === "#upload") view("start");
-else if (location.hash === "#pages") showLibrary();
-else if (location.hash.startsWith("#page-")) openPage(location.hash.slice(6)).then((found) => { if (!found) showLibrary(); });
+function route() {
+  if (location.hash === "#upload") view("start");
+  else if (location.hash === "#pages") showLibrary();
+  else if (location.hash.startsWith("#page-")) openPage(location.hash.slice(6)).then((found) => { if (!found) showLibrary(); });
+}
+addEventListener("hashchange", route);
+route();
 
 // Landing page: the chips take turns, and sections fade in once they scroll into view.
 const SAYS = { text: "Notes become Word", table: "Tables become Excel", chart: "Charts become Excel and Python",
