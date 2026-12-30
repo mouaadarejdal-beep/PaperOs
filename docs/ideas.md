@@ -10,7 +10,6 @@ Add one line per idea, newest first: `- YYYY-MM-DD: the idea, and why it helps`
 - 2026-12-30: **Phone use:** camera button, iPhone HEIC photos, installable on a phone. No PDF input.
 - 2026-12-30: **Same sizes as the paper:** the output page should look like the input page. Measure the paper in the photo and each thing on it, then keep the same proportions and places: a big graph stays big, a small table next to it stays small. Today Word and PDF mostly lose this: charts are always about the same size, and the gaps between parts are not kept.
 - 2026-12-30: **Login:** people sign in before using the app. Today anyone with the link can use up the Gemini quota. Smaller first step: one shared access code. With accounts, the saved library could also follow you from laptop to phone.
-- 2026-12-30: **Better diagrams:** text and numbers are read well, but diagrams are not accurate enough: wrong arrows, shapes counted twice, curves made straight.
 - 2026-12-30: **Open in draw.io:** one click opens the diagram in draw.io, ready to edit, like "Open in Overleaf" for LaTeX. Draw by hand, take a photo, edit it there. Today you download the file and open it yourself. draw.io documents a link for this: https://www.drawio.com/doc/faq/supported-url-parameters
 
 ## Suggested, not started
