@@ -93,7 +93,7 @@ def read_photo(source, kind: Optional[str] = None) -> tuple[Image.Image, Documen
         if sum(p.diagram is not None for p in apart.parts) > 1:
             document, kind = apart, "mixed"
     document.parts = [p for p in document.parts if not p.is_empty()]
-    if len(document.parts) == 1 and document.parts[0].show == "reading":  # not mixed after all
+    if len(document.parts) == 1 and document.parts[0].show == "reading" and not document.parts[0].note:  # not mixed after all
         document = document.parts[0].model_copy(update={"warnings": document.warnings, "box": None, "color": None})
     if document.type == "mixed":
         document.sheets = [image.size]

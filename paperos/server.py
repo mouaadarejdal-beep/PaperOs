@@ -10,7 +10,6 @@ from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pi_heif import register_heif_opener
 from PIL import Image
 from pydantic import BaseModel, Field, ValidationError
 
@@ -23,7 +22,6 @@ from paperos.pipeline import place, read_photo
 from paperos.reader import ReaderError
 from paperos.syntax import find_problem
 
-register_heif_opener()  # iPhone photos
 MAX_BYTES = 25 * 1024 * 1024
 app = FastAPI(title="PaperOS")
 app.middleware("http")(access.guard)

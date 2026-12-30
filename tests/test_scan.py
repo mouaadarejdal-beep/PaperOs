@@ -12,7 +12,7 @@ from paperos.cleanup import clean_image, load, whiteboard
 from paperos.latex import canonical
 from paperos.model import UNSURE_BELOW
 from paperos.pipeline import read_photo
-from paperos.scan import find_sheet, scan
+from paperos.scan import find_part, find_sheet, scan
 
 PHOTOS = {k: v for k, v in expected("photos").items() if not k.startswith("_")}
 BOARDS = {k: v for k, v in expected("whiteboard").items() if not k.startswith("_")}
@@ -64,6 +64,20 @@ def test_a_table_on_the_page_is_not_mistaken_for_the_sheet():
 def test_samples_without_a_clear_sheet_are_left_alone(name):
     image = load(SAMPLES / name)
     assert scan(image) is image
+
+
+def test_a_sheet_seen_in_part_is_cut_out_without_guessing_its_corners():
+    """A notebook photographed from close by: its left side is outside the photo, the desk is above and below it."""
+    desk = Image.new("RGB", (700, 1600), (70, 66, 62))
+    draw = ImageDraw.Draw(desk)
+    draw.polygon([(-40, 360), (660, 350), (690, 1360), (-40, 1385)], fill=(236, 230, 210))
+    for y in range(450, 1300, 60):
+        draw.line((40, y, 600, y), fill="#20307a", width=3)
+    assert find_sheet(desk) is None
+    left, top, right, bottom = find_part(desk)
+    assert left == 0 and abs(top - 350) < 15 and abs(right - 690) < 15 and abs(bottom - 1385) < 15
+    assert scan(desk).size == (right - left, bottom - top)
+    assert find_part(drawn_page()) is None
 
 
 def test_everything_works_without_pytorch(monkeypatch):

@@ -181,13 +181,14 @@ def _add_unseen(page: Document, theirs: list[Document], note: str) -> None:
 
 
 def keep_photos(page: Document, photo: Image.Image) -> None:
-    """Nothing is dropped: unreadable regions become a photo, doubtful ones get a photo next to the reading."""
+    """Nothing is dropped: unreadable regions become a photo, doubtful ones get a photo and a note, which
+    the review page shows; they are only in the file when the user asks for both."""
     for i, p in enumerate(page.parts):
         if p.type == "image" or p.is_empty() or _unreadable(p):
             note = SKETCH if p.type == "image" else NOT_READ  # an empty box says less than the photo
             page.parts[i] = Document(type="image", show="photo", note=note, color=p.color, box=p.box, picture=_picture(photo, p.box))
         elif p.box and (p.note or _doubtful(p) >= 0.5):
-            p.note, p.show, p.picture = p.note or NOT_SURE, "both", _picture(photo, p.box)
+            p.note, p.show, p.picture = p.note or NOT_SURE, "reading", _picture(photo, p.box)
 
 
 def _unreadable(p: Document) -> bool:

@@ -274,7 +274,9 @@ def _key(source, target, edge):
 
 def _distance(da: Diagram, a: Node, db: Diagram, b: Node) -> float:
     far = math.hypot(a.cx / da.width - b.cx / db.width, a.cy / da.height - b.cy / db.height)
-    return far + (0 if _same(a.text) == _same(b.text) else 0.3)
+    # "Data sience" and "Data science" are one shape that was spelled twice, not two shapes.
+    alike = SequenceMatcher(None, str(_same(a.text) or ""), str(_same(b.text) or "")).ratio() if a.text or b.text else 1.0
+    return far + 0.3 * (1 - alike)
 
 
 def _same(text: str):

@@ -94,6 +94,11 @@ class Diagram(BaseModel):
     def tidy(self) -> "Diagram":
         """Line up shapes that are almost aligned, and make them wide enough for their longest word."""
         d = self.model_copy(deep=True)
+        lines, d.edges = d.edges, []
+        for e in lines:  # a plain line is sometimes listed twice, once from each of its ends
+            if e.arrow != "none" or not any(o.arrow == "none" and (o.source, o.target, o.label) == (e.target, e.source, e.label)
+                                            for o in d.edges):
+                d.edges.append(e)
         for n in d.nodes:
             slack = 1.5 if n.shape in ("ellipse", "diamond") else 1.0
             needed = max((len(word) for word in n.text.split()), default=0) * 10.5 * slack + 12

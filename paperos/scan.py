@@ -20,7 +20,8 @@ MIN_SUPPORT = 0.6  # share of the outline that must lie on an edge seen in the p
 def scan(image: Image.Image, flatten: bool = True) -> Image.Image:
     corners = find_sheet(image)
     if corners is None:
-        return image
+        box = find_part(image)
+        return image.crop(box) if box else image
     if flatten:
         flat = uvdoc.flatten(_cut(image, corners, margin=0.04))  # a little desk around the sheet helps the network
         if flat is not None and _looks_like_paper(flat):
@@ -30,12 +31,7 @@ def scan(image: Image.Image, flatten: bool = True) -> Image.Image:
 
 def find_sheet(image: Image.Image) -> Optional[np.ndarray]:
     """Corners of the sheet in the photo (top left, top right, bottom right, bottom left), or None."""
-    rgb = np.asarray(image.convert("RGB"))
-    scale = WORK_SIDE / max(rgb.shape[:2])
-    small = cv2.resize(rgb, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else rgb
-    scale = small.shape[1] / rgb.shape[1]
-    lab = cv2.cvtColor(small, cv2.COLOR_RGB2LAB)
-    edges = _edges(small)
+    small, lab, edges, scale = _small(image)
     best, best_area = None, 0.0
     for outline in _outlines(lab, edges):
         quad = _four_corners(outline)
@@ -45,9 +41,48 @@ def find_sheet(image: Image.Image) -> Optional[np.ndarray]:
         hull = cv2.convexHull(outline).reshape(-1, 2).astype(np.float32)
         quad_like = cv2.contourArea(quad) >= 0.85 * cv2.contourArea(hull)  # a bent sheet is still nearly a quadrilateral
         if (MIN_AREA <= area <= MAX_AREA and area > best_area and quad_like and _square_enough(quad)
+                and not any(_off_photo(quad, small.shape))  # its missing corners would be guesses: see find_part
                 and _weakest_side(outline.reshape(-1, 2).astype(np.float32), quad, edges) >= MIN_SUPPORT and _stands_out(lab, quad)):
             best, best_area = quad, area
     return None if best is None else _order(best / scale)
+
+
+def find_part(image: Image.Image) -> Optional[tuple[int, int, int, int]]:
+    """A sheet that runs off the photo on one or two sides: the box around what is seen of it. Its missing corners are not
+    guessed, so it is cut out straight and nothing on it is bent. The sides that are seen must be as clear as for a whole sheet."""
+    small, lab, edges, scale = _small(image)
+    h, w = small.shape[:2]
+    best, best_area = None, 0.0
+    for outline in _outlines(lab, edges):
+        quad = _four_corners(outline)
+        if quad is None:
+            continue
+        area = cv2.contourArea(quad) / (h * w)
+        hull = cv2.contourArea(cv2.convexHull(outline))
+        if not (0.3 <= area <= MAX_AREA and area > best_area and cv2.contourArea(quad) >= 0.85 * hull and _square_enough(quad)):
+            continue
+        sides = [(quad[i], quad[(i + 1) % 4]) for i in range(4)]
+        off = _off_photo(quad, small.shape)
+        seen = [_on_edges(np.array(side), edges) for side, out in zip(sides, off) if not out]
+        if 1 <= sum(off) <= 2 and min(seen) >= MIN_SUPPORT and _stands_out(lab, quad):
+            best, best_area = quad, area
+    if best is None:
+        return None
+    (left, top), (right, bottom) = best.min(axis=0) / scale, best.max(axis=0) / scale
+    return max(0, round(left)), max(0, round(top)), min(image.width, round(right + 1)), min(image.height, round(bottom + 1))
+
+
+def _off_photo(quad: np.ndarray, shape) -> list[bool]:
+    """For each side of the outline: does it only follow the photo's own border?"""
+    borders = ((0, 0), (0, shape[1] - 1), (1, 0), (1, shape[0] - 1))
+    return [any(max(abs(a[k] - at), abs(b[k] - at)) <= 4 for k, at in borders) for a, b in zip(quad, np.roll(quad, -1, axis=0))]
+
+
+def _small(image: Image.Image) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
+    rgb = np.asarray(image.convert("RGB"))
+    scale = WORK_SIDE / max(rgb.shape[:2])
+    small = cv2.resize(rgb, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else rgb
+    return small, cv2.cvtColor(small, cv2.COLOR_RGB2LAB), _edges(small), small.shape[1] / rgb.shape[1]
 
 
 def _edges(small: np.ndarray) -> np.ndarray:

@@ -228,7 +228,7 @@ def test_region_only_the_second_read_saw_is_added(gemini):
     gemini(DRAWINGS, zoom_drawings, second)
     _, doc = read_photo(CHART_PAGE)
     assert [p.type for p in doc.parts] == ["chart", "text", "diagram", "diagram"]
-    assert doc.parts[1].show == "both" and doc.parts[1].picture and doc.parts[1].note
+    assert doc.parts[1].show == "reading" and doc.parts[1].picture and doc.parts[1].note
 
 
 def test_missing_words_keep_the_photo(gemini):
@@ -236,7 +236,7 @@ def test_missing_words_keep_the_photo(gemini):
     short = region("text", [0, 0, 400, 900], text=words(("paragraph", "one two three four")))
     gemini([short, DRAWINGS[2]], zoom_drawings, [long, DRAWINGS[2]])
     _, doc = read_photo(CHART_PAGE)
-    assert doc.parts[0].show == "both" and doc.parts[0].picture
+    assert doc.parts[0].show == "reading" and doc.parts[0].picture and doc.parts[0].note
 
 
 def test_failed_zoom_keeps_the_first_reading(gemini):

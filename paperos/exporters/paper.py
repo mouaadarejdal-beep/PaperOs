@@ -100,6 +100,15 @@ def _fit(sheet: Sheet) -> None:
         share = max(0.15, (room - needed) / gaps)
         for line in sheet.lines:
             line.gap *= share
+        shrink = (room - share * gaps) / needed
+    else:
+        shrink = room / needed if needed else 1.0
+    if shrink < 1:  # still too much: everything becomes a little smaller together
+        for line in sheet.lines:
+            line.height *= shrink
+            for item in (i for c in line.columns for i in c.items):
+                item.gap, item.height, item.filled = item.gap * shrink, item.height * shrink, item.filled * shrink
+                item.size = max(6.0, item.size * shrink)
 
 
 def _sheet(parts: list[tuple[int, Document]], photo_width: float, photo_height: float) -> Sheet:

@@ -284,7 +284,7 @@ function mixed(doc, box, tellApp, partDownloads) {
     const kept = make("div", { className: "kept" });
     const showKept = () => {
       content.hidden = part.show === "photo";
-      kept.replaceChildren(...(part.show === "reading" ? [] : [
+      kept.replaceChildren(...(part.show === "reading" && !part.note ? [] : [
         ...(part.note ? [make("p", { className: "note unsure", textContent: part.note })] : []),
         make("img", { src: `data:image/jpeg;base64,${part.picture}`, alt: "This part of your photo" })]));
     };

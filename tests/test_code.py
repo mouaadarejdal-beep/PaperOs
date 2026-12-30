@@ -233,7 +233,7 @@ def test_doubtful_code_part_keeps_its_photo():
     for line in page.parts[1].code.lines:
         line.confidence = 0.5
     keep_photos(page, Image.new("RGB", (400, 400), "white"))
-    assert page.parts[1].show == "both" and page.parts[1].picture
+    assert page.parts[1].show == "reading" and page.parts[1].picture and page.parts[1].note  # shown while reviewing, not in the file
 
 # ---------------------------------------------------------------- samples
 

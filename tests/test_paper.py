@@ -73,6 +73,14 @@ def test_long_text_never_leaves_the_sheet_when_white_space_can_give_way():
     assert sheet.lines[0].gap + words.filled + sheet.lines[1].gap + chart.height <= 277
 
 
+def test_a_sheet_that_is_too_full_becomes_smaller_instead_of_a_second_page():
+    full = mixed(at(CHART, .1, .02, .8, .3), at(text(*[("paragraph", "word " * 60)] * 14), .1, .33, .8, .3), at(CHART, .1, .65, .8, .33),
+                 sheets=[(1000, 1414)])
+    (sheet,) = paper.sheets(full)
+    used = sum(line.gap + max(line.height, sum(i.gap + max(i.height, i.filled) for i in line.columns[0].items)) for line in sheet.lines)
+    assert used <= 277 and all(i.size >= 6 for line in sheet.lines for i in line.columns[0].items)
+
+
 def test_word_keeps_the_sizes(tmp_path):
     page = portrait()
     page.parts += [at(CHART, .05, .1, .4, .5, page=1), at(SPANS, .55, .1, .35, .4, page=1)]
