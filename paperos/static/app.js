@@ -6,9 +6,44 @@ import { readAll } from "./notebook.js";
 const $ = (selector) => document.querySelector(selector);
 const state = { files: [], doc: null, turn: 0, page: null };
 
+// An access code can stand in front of the app (access.py). My pages open without it: they are in this browser.
+const access = { needed: false, open: true, back: "start" };
+fetch("/api/session").then((answer) => answer.json()).then((now) => {
+  Object.assign(access, now);
+  if (!access.open && document.body.dataset.view === "start") signIn();
+}).catch(() => {}); // no connection: the app itself says so when it is needed
+function signIn() {
+  const from = document.body.dataset.view;
+  if (from === "login") return;
+  Object.assign(access, { needed: true, open: false, back: from === "busy" ? "busy" : from });
+  state.turn++; // what was being read cannot go on
+  view("login");
+  $("#login input").focus();
+}
+$("#login form").onsubmit = async (e) => {
+  e.preventDefault();
+  showError();
+  const button = $("#login button");
+  button.disabled = true;
+  try {
+    await ask("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: $("#login input").value }) });
+    access.open = true;
+    $("#login input").value = "";
+    if (access.back === "busy") read(state.files); // the photos that were waiting
+    else view(access.back);
+  } catch (error) {
+    showError(error.message);
+    $("#login input").select();
+  } finally {
+    button.disabled = false;
+  }
+};
+
 function view(name) {
+  if (name === "start" && !access.open) return signIn();
   document.body.dataset.view = name;
-  $("#again").hidden = name === "start" || name === "landing" || name === "library";
+  $("#again").hidden = name === "start" || name === "landing" || name === "library" || name === "login";
   if (name !== "work") scrollTo({ top: 0 });
 }
 
@@ -25,6 +60,7 @@ async function ask(url, options) {
     throw new Error("PaperOS is not answering. Check that it is still running.");
   }
   if (answer.ok) return answer;
+  if (answer.status === 401) signIn();
   const body = await answer.json().catch(() => ({}));
   throw new Error(typeof body.detail === "string" ? body.detail : "Something went wrong. Try again.");
 }
@@ -167,6 +203,15 @@ async function showLibrary() {
   reset("library");
   history.replaceState(null, "", "#pages");
   await library.show($("#library"), openPage, showError);
+  if (access.needed && access.open) {
+    const out = Object.assign(document.createElement("button"), { type: "button", textContent: "Sign out" });
+    out.onclick = async () => {
+      await ask("/api/logout", { method: "POST" }).catch((error) => showError(error.message));
+      access.open = false;
+      out.remove();
+    };
+    $("#library .bar").append(out);
+  }
 }
 $("#mine").onclick = showLibrary;
 for (const event of ["input", "change", "click", "keyup", "pointerup"]) $("#review").addEventListener(event, () => saveSoon());

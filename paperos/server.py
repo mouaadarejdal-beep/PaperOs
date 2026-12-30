@@ -14,6 +14,7 @@ from pi_heif import register_heif_opener
 from PIL import Image
 from pydantic import BaseModel, Field
 
+from paperos import access
 from paperos.exporters import FORMATS, PREVIEWS, ExportError
 from paperos.exporters.diagram import DrawioError, from_drawio
 from paperos.exporters.errors import PrintPage
@@ -25,6 +26,8 @@ from paperos.syntax import find_problem
 register_heif_opener()  # iPhone photos
 MAX_BYTES = 25 * 1024 * 1024
 app = FastAPI(title="PaperOS")
+app.middleware("http")(access.guard)
+app.include_router(access.router)
 
 
 def _open(file: UploadFile) -> Image.Image:

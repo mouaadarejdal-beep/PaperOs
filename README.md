@@ -12,7 +12,7 @@ Take a photo of something written or drawn on paper. Get a file you can edit on 
 | Code (Python, Java, C, JavaScript and 16 more) | the source file (.py, .java, .c...), Jupyter notebook, Word and PDF with colours, Markdown, LaTeX |
 | Mixed pages (notes with equations, tables, drawings...) | the whole page as Word, PDF, LaTeX or Markdown, or each part in its own formats |
 
-PaperOS cuts the sheet out of the photo and sees it from straight above, turns it upright, evens out the light and works out what kind of page it is. Whiteboard photos lose their glare. You then see the photo next to the result, fix what needs fixing, and download. Several photos (pages of notes, a whiteboard and a sheet) can be read into one document, and every LaTeX export opens in Overleaf with one click.
+PaperOS cuts the sheet out of the photo and sees it from straight above, turns it upright, evens out the light and works out what kind of page it is. Whiteboard photos lose their glare. You then see the photo next to the result, fix what needs fixing, and download. Up to 40 photos (a whole notebook) can be read into one document with a table of contents, and every LaTeX export opens in Overleaf with one click.
 
 ## Setup (Windows)
 
@@ -49,12 +49,11 @@ Without them PaperOS still finds the sheet and straightens it with OpenCV. `PAPE
 
 Import the repository at https://vercel.com/new and add `GEMINI_API_KEY` under Environment Variables. `app.py` and `vercel.json` do the rest. Differences from your own computer:
 
-- Photos over 4 MB (all photos together) are made smaller in the browser before they are sent.
+- Photos over 4 MB are made smaller in the browser before they are sent.
 - PDF of equations, code and mixed pages opens the print window: choose "Save as PDF".
 - Bent pages are not flattened (UVDoc is not installed there).
-- A reading may take 5 minutes at most, so send fewer photos at once if it stops.
 
-Anyone who has the link uses your Gemini key's quota.
+Anyone who has the link uses your Gemini key's quota. To stop that, also add `PAPEROS_CODE` with a code of at least 12 characters: people then enter it once per device before PaperOS reads anything. Changing the code signs everybody out. In `.env` it works the same way on your own computer.
 
 ## Can I trust the result?
 
@@ -89,6 +88,12 @@ PDFs of mixed pages, and of equations with matrices, are made by the Edge or Chr
 The browser tests use Microsoft Edge. Tests that need Word, PowerPoint, Excel or LaTeX are skipped when the program is missing.
 
 Files in `samples/` whose name starts with `generated-`, and everything in `samples/code`, `samples/photos` (sheets on a desk, two of them bent) and `samples/whiteboard` (marker with glare), were drawn by `scripts/make_samples.py`. The others are real photos and screenshots. How the code is organised is described in `docs/plan.md`.
+
+## My pages, phones and languages
+
+- **My pages** keeps every page you read, with your corrections, in your own browser: search, rename, reopen, delete. Nothing of it is on a server, so it does not follow you to another device.
+- **On a phone** open PaperOS and choose "Add to Home Screen" to install it. "Take a photo" collects page after page before reading them. iPhone photos (HEIC) work as they are.
+- **French and Arabic** are read in their own script. Arabic runs from right to left in the editor and in every file; LaTeX with Arabic needs XeLaTeX (Overleaf is told so). In Excel, 3,5 and 1 234,50 € and 12,50 DH become numbers; 1,234 is read as one thousand.
 
 ## Editing the result
 
