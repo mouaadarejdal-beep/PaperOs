@@ -8,6 +8,7 @@ Add one line per idea, newest first: `- YYYY-MM-DD: the idea, and why it helps`
 
 - 2026-12-30: **Saved library:** pages and corrections save automatically in the browser, and can be searched and reopened. Today a refresh loses everything.
 - 2026-12-30: **Phone use:** camera button, iPhone HEIC photos, installable on a phone. No PDF input.
+- 2026-12-30: **Same sizes as the paper:** the output page should look like the input page. Measure the paper in the photo and each thing on it, then keep the same proportions and places: a big graph stays big, a small table next to it stays small. Today Word and PDF mostly lose this: charts are always about the same size, and the gaps between parts are not kept.
 
 ## Suggested, not started
 
