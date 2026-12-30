@@ -1,12 +1,13 @@
 import { drawioLink } from "./drawio.js";
 import { editors } from "./editors.js";
+import * as library from "./library.js";
 
 const $ = (selector) => document.querySelector(selector);
-const state = { files: [], doc: null, turn: 0 };
+const state = { files: [], doc: null, turn: 0, page: null };
 
 function view(name) {
   document.body.dataset.view = name;
-  $("#again").hidden = name === "start" || name === "landing";
+  $("#again").hidden = name === "start" || name === "landing" || name === "library";
   if (name !== "work") scrollTo({ top: 0 });
 }
 
@@ -76,10 +77,12 @@ async function read(files, kind) {
     const url = files.length > 1 ? "/api/read-many" : "/api/read";
     const { images, document: doc, formats, part_formats: partFormats } = await (await ask(url, { method: "POST", body: form })).json();
     if (turn !== state.turn) return;
+    await finishSaving();
     state.doc = doc;
     showPhotos(images);
     showDocument(formats, partFormats);
     view("work");
+    keep(images, formats, partFormats);
   } catch (error) {
     if (turn !== state.turn) return;
     if (state.doc) $("#kind").value = state.doc.type;
@@ -87,6 +90,78 @@ async function read(files, kind) {
     showError(error.message);
   }
 }
+
+// ---------------------------------------------------------------- my pages (library.js)
+
+// A new page goes in the library as soon as it is read.
+function keep(images, formats, partFormats) {
+  const now = Date.now(), { doc } = state;
+  const name = state.files[0]?.name.replace(/\.[^.]*$/, "") || "Page";
+  state.page = { id: crypto.randomUUID(), title: "", file: name, created: now, updated: now, images, formats, partFormats, thumb: "", written: "",
+    original: JSON.stringify(doc) };
+  history.replaceState(null, "", `#page-${state.page.id}`);
+  const { page } = state;
+  page.ready = library.thumbnail(images[0]).catch(() => "").then((thumb) => { page.thumb = thumb; });
+  navigator.storage?.persist?.().catch(() => {});
+  saveSoon(0);
+}
+
+let saving = null;
+function saveSoon(wait = 600) {
+  clearTimeout(saving);
+  if (state.page) saving = setTimeout(store, wait);
+}
+async function store() {
+  clearTimeout(saving);
+  saving = null;
+  const { page, doc } = state;
+  if (!page || !doc) return;
+  const written = JSON.stringify(doc);
+  if (written === page.written) return;
+  try {
+    await page.ready;
+    const { ready, written: _, ...rest } = page;
+    const known = await library.get(page.id); // it may have been renamed in the list
+    const title = known?.named ? known.title : library.titleOf(doc, page.file);
+    await library.put({ ...rest, title, named: known?.named || false, kind: doc.type, updated: page.written ? Date.now() : page.updated,
+      doc: JSON.parse(written), words: library.wordsOf(doc).join(" ") });
+    page.written = written;
+    if (state.page === page) $("#saved").textContent = "Saved in this browser";
+  } catch {
+    if (state.page === page) $("#saved").textContent = "Not saved: this browser has no room for it";
+  }
+}
+const finishSaving = () => (saving ? store() : Promise.resolve());
+
+async function openPage(id) {
+  const page = await library.get(id).catch(() => null);
+  if (!page) return false;
+  await finishSaving();
+  state.turn++;
+  showError();
+  const { doc, ...rest } = page;
+  // Another type can still be chosen: the kept photos are read again.
+  state.files = await Promise.all(page.images.map(async (src, i) =>
+    new File([await (await fetch(src)).blob()], `${page.file || page.title}${i ? `-${i + 1}` : ""}.jpg`, { type: "image/jpeg" })));
+  state.doc = doc;
+  state.page = { ...rest, written: JSON.stringify(doc), ready: null };
+  history.replaceState(null, "", `#page-${id}`);
+  $("#saved").textContent = "Saved in this browser";
+  showPhotos(page.images);
+  showDocument(page.formats, page.partFormats);
+  view("work");
+  return true;
+}
+async function showLibrary() {
+  await finishSaving();
+  reset("library");
+  history.replaceState(null, "", "#pages");
+  await library.show($("#library"), openPage, showError);
+}
+$("#mine").onclick = showLibrary;
+for (const event of ["input", "change", "click", "keyup", "pointerup"]) $("#review").addEventListener(event, () => saveSoon());
+document.addEventListener("visibilitychange", () => { if (document.hidden) finishSaving(); });
+addEventListener("pagehide", finishSaving);
 
 // The cleaned photos next to the result; the first one is #photo. Data URLs cannot be opened directly, so a click opens a copy.
 function showPhotos(images) {
@@ -205,6 +280,7 @@ function openInOverleaf(getDocument) {
 function showDoubts() {
   const count = $("#review").querySelectorAll(".unsure, .unsure-yes").length;
   $("#doubts").textContent = count ? `${count} to check` : "";
+  saveSoon();
 }
 
 // PDF when the server has no browser to make it: this browser prints the page, and "Save as PDF" is one of its printers.
@@ -242,8 +318,10 @@ async function save(doc, format, button, suffix) {
 }
 
 function reset(to = "start") {
+  finishSaving(); // takes what it needs before the page is let go
   state.turn++;
-  state.doc = null;
+  state.doc = state.page = null;
+  history.replaceState(null, "", to === "start" ? "#upload" : location.pathname);
   showError();
   view(to);
 }
@@ -273,6 +351,8 @@ $("#again").onclick = () => reset("start");
 $("#home").onclick = () => reset("landing");
 for (const button of document.querySelectorAll(".go")) button.onclick = () => view("start");
 if (location.hash === "#upload") view("start");
+else if (location.hash === "#pages") showLibrary();
+else if (location.hash.startsWith("#page-")) openPage(location.hash.slice(6)).then((found) => { if (!found) showLibrary(); });
 
 // Landing page: the chips take turns, and sections fade in once they scroll into view.
 const SAYS = { text: "Notes become Word", table: "Tables become Excel", chart: "Charts become Excel and Python",

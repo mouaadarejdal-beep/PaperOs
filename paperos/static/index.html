@@ -38,6 +38,7 @@
       <a href="#how">How it works</a>
       <a href="#formats">Formats</a>
     </span>
+    <button id="mine" class="ghost" type="button">My pages</button>
     <button id="again" class="ghost" type="button" hidden>New photo</button>
     <button class="go dark" type="button">Try it free</button>
   </nav>
@@ -92,7 +93,7 @@
 
     <div class="cta">
       <h2><em>Let's get started</em></h2>
-      <p>No account. Your photo is read, never stored.</p>
+      <p>Your photo is read, never stored on a server. Your pages stay in your own browser.</p>
       <button class="go dark big" type="button">Upload a photo</button>
     </div>
   </section>
@@ -114,6 +115,8 @@
     <p class="small">Diagrams, equations, charts, tables, text, code, or all of them on one page.</p>
   </section>
 
+  <section id="library"></section>
+
   <section id="busy" aria-live="polite">
     <div class="scan"><img id="busy-photo" alt=""><span class="beam"></span></div>
     <p id="busy-text"></p>
@@ -134,6 +137,7 @@
             <option value="mixed">mixed page</option>
           </select>
         </label>
+        <span id="saved" class="hint" role="status"></span>
         <span id="doubts"></span>
       </div>
       <ul id="warnings"></ul>

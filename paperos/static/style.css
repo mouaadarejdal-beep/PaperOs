@@ -50,7 +50,9 @@ header { position: sticky; top: 0; z-index: 20; display: flex; justify-content: 
 .links a { text-decoration: none; color: var(--muted); font-size: 14px; padding: 6px 10px; border-radius: 999px; transition: background .2s, color .2s; }
 .links a:hover { background: var(--page); color: var(--ink); }
 .pill .go, .pill #again { padding: 6px 14px; font-size: 14px; }
-body:not([data-view=landing]) .links, body:not([data-view=landing]) .pill .go { display: none; }
+body:not([data-view=landing]) .links, body:not([data-view=landing]):not([data-view=library]) .pill .go { display: none; }
+.pill #mine { padding: 6px 14px; font-size: 14px; }
+[data-view=library] #mine { background: var(--page); }
 
 main { flex: 1; display: flex; padding: 0 24px 24px; min-height: 0; }
 main > section { display: none; flex: 1; min-width: 0; }
@@ -324,3 +326,16 @@ math-field::part(menu-toggle) { display: none; }
 .spot i { position: absolute; right: -6px; bottom: -6px; width: 16px; height: 16px; border-radius: 50%; border: 2px solid #fff; background: #5b3df5; cursor: nwse-resize; opacity: 0; }
 .spot:hover i, .spot.active i { opacity: 1; }
 @media (hover: none) { .spot i { opacity: .7; } }
+/* My pages (library.js) */
+[data-view=library] #library { display: block; max-width: 1100px; margin: 0 auto; width: 100%; }
+#library h2 { font-size: 44px; margin: 10px 0 0; }
+#library input[type=search] { flex: 1; max-width: 420px; padding: 9px 14px; border-radius: 999px; }
+.cards { list-style: none; margin: 18px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 18px; }
+.cards li { background: var(--sheet); border-radius: 18px; padding: 10px; box-shadow: inset 0 0 0 1px var(--rule); min-width: 0; }
+.cards .picture { display: block; width: 100%; padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: var(--page); }
+.cards img { display: block; width: 100%; height: 170px; object-fit: cover; object-position: top; }
+.cards .name { width: 100%; border-color: transparent; font-weight: 600; margin-top: 8px; padding: 4px 6px; text-overflow: ellipsis; }
+.cards .name:hover, .cards .name:focus { border-color: var(--rule); }
+.cards .hint { margin: 0 6px 4px; font-size: 13px; display: flex; align-items: center; justify-content: space-between; }
+.cards .hint button { padding: 2px 10px; font-size: 13px; }
+#saved { margin: 0; }
