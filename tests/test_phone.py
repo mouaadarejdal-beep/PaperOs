@@ -83,3 +83,14 @@ def test_a_finger_scrolls_over_the_page_until_a_part_is_picked(phone, fake_reade
     spot.tap()
     assert spot.evaluate(action) == "none"
     assert phone.locator(".spot").first.evaluate(action) == "auto"
+
+
+def test_the_browser_always_checks_for_a_newer_version():
+    from fastapi.testclient import TestClient
+
+    from paperos.server import app
+    client = TestClient(app)
+    for path in ("/", "/app.js", "/editors.js", "/style.css"):
+        first = client.get(path)
+        assert first.headers["cache-control"] == "no-cache", path
+        assert client.get(path, headers={"If-None-Match": first.headers["etag"]}).status_code == 304, "unchanged files are not sent again"

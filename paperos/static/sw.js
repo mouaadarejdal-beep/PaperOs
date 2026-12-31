@@ -6,7 +6,8 @@ self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim(
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/api/")) return;
-  event.respondWith(fetch(event.request).then((answer) => {
+  const fresh = event.request.mode === "navigate" ? fetch(event.request) : fetch(event.request, { cache: "no-cache" });
+  event.respondWith(fresh.then((answer) => {
     if (answer.ok && answer.type === "basic" && !answer.redirected) {
       const copy = answer.clone();
       event.waitUntil(caches.open(CACHE).then((cache) => cache.put(event.request, copy)));

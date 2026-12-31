@@ -141,4 +141,13 @@ def preview(document: Document):
                     headers={"Content-Security-Policy": "sandbox"} if document.type == "mixed" else None)
 
 
-app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True))
+class Current(StaticFiles):
+    """The browser asks whether a file changed before it uses its own copy: old page code must never meet a new server."""
+
+    def file_response(self, *args, **kwargs):
+        answer = super().file_response(*args, **kwargs)
+        answer.headers["Cache-Control"] = "no-cache"
+        return answer
+
+
+app.mount("/", Current(directory=Path(__file__).parent / "static", html=True))
