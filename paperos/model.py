@@ -42,6 +42,17 @@ class Table(BaseModel):
                 c += cell.colspan
         return out
 
+    def without_blank_rows(self) -> "Table":
+        """The gap between two ruled lines is sometimes read as a row. Rows that share a merged cell with another row stay."""
+        placed = self.placed()
+        tied = {r + i for r, _, cell in placed if cell.rowspan > 1 for i in range(cell.rowspan)}
+        written = {r for r, _, cell in placed if cell.text.strip()}
+        keep = [r for r in range(len(self.rows)) if r in written or r in tied]
+        if not written or len(keep) == len(self.rows):
+            return self
+        heights = [self.heights[r] for r in keep] if len(self.heights) == len(self.rows) else []
+        return self.model_copy(update={"rows": [self.rows[r] for r in keep], "heights": heights})
+
     def grid(self) -> list[list[str]]:
         """Plain rectangle of text; a merged cell keeps its text in the top-left corner."""
         placed = self.placed()

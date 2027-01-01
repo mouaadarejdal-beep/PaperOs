@@ -9,6 +9,7 @@ from paperos.cleanup import clean_image
 from paperos.cli import main
 from paperos.exporters.table import to_xlsx
 from paperos.model import Cell, Document, Table
+from paperos.reader import _LookAnswer, _to_table
 from paperos.values import parse_value
 
 TABLES = expected("tables")
@@ -82,6 +83,20 @@ def test_cleanup_evens_out_shadow():
     out = np.asarray(clean_image(Image.fromarray(ramp).convert("RGB")).convert("L")).astype(int)
     assert abs(int(out[50, 60]) - int(out[50, 540])) < 25, "paper should be evenly lit"
     assert out[50, 300] - out[201, 300] > 80, "ink should stay dark"
+
+
+def test_the_gap_between_two_ruled_lines_is_not_a_row():
+    row = lambda *texts: [Cell(text=t) for t in texts]
+    read = Table(rows=[row("Region", "Jan"), row("East", "100"), row("", " "), row("total", "")])
+    assert _to_table(read).grid() == [["Region", "Jan"], ["East", "100"], ["total", ""]]
+    merged = Table(rows=[[Cell(text="A", rowspan=2), Cell(text="1")], [Cell()], row("B", "2")])
+    assert _to_table(merged).grid() == merged.grid(), "a merged cell covers the blank row"
+    empty = Table(rows=[row("", ""), row("", "")])
+    assert _to_table(empty).grid() == empty.grid()
+
+
+def test_the_first_look_asks_for_every_answer():
+    assert set(_LookAnswer.model_json_schema()["required"]) == set(_LookAnswer.model_fields)
 
 
 def test_cli_with_fake_reader(tmp_path, fake_reader):

@@ -12,7 +12,7 @@ from typing import Literal, Optional, Protocol, Sequence, TypeVar
 from dotenv import load_dotenv
 from PIL import Image, ImageDraw, ImageFont
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from paperos.direction import table_is_rtl
 from paperos.latex import clean_latex
@@ -62,7 +62,14 @@ no ruled lines, and faint marks of erased writing.
 """
 
 
+def _ask_for_all(schema: dict) -> None:
+    schema["required"] = list(schema["properties"])
+
+
 class _LookAnswer(BaseModel):
+    """Models skip an answer they may leave out, which would count as "no", so all are asked for. One that is missing anyway
+    does not spoil the read."""
+    model_config = ConfigDict(json_schema_extra=_ask_for_all)
     upright: Literal["A", "B", "C", "D"]
     type: Kind
     has_bars_on_axes: bool  # after the type: asked first, it makes models call everything mixed
@@ -159,7 +166,8 @@ def _to_chart(answer: _ChartAnswer, image: Image.Image) -> Chart:
 
 def _to_table(answer: Table) -> Table:
     """The first column of an Arabic table is the one on the right. Models that are asked to start there do so only now and then."""
-    return Table(rows=[row[::-1] for row in answer.rows]) if table_is_rtl(answer) else answer
+    table = answer.without_blank_rows()
+    return Table(rows=[row[::-1] for row in table.rows]) if table_is_rtl(table) else table
 
 
 def _to_text(answer: _TextAnswer, image: Image.Image) -> Text:
