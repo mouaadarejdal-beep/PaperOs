@@ -4,37 +4,40 @@ import io
 import json
 import tempfile
 from pathlib import Path
-from typing import Optional
+from typing import Optional, get_args
 
 from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
+from pydantic import BaseModel, Field, ValidationError
 
+from paperos import access, corrections
 from paperos.exporters import FORMATS, PREVIEWS, ExportError
+from paperos.exporters.diagram import DrawioError, from_drawio
 from paperos.exporters.errors import PrintPage
 from paperos.model import Code, Document, Kind
-from paperos.pipeline import MAX_PHOTOS, read_photo, read_photos
+from paperos.pipeline import place, read_photo
 from paperos.reader import ReaderError
 from paperos.syntax import find_problem
 
 MAX_BYTES = 25 * 1024 * 1024
 app = FastAPI(title="PaperOS")
+app.middleware("http")(access.guard)
+app.include_router(access.router)
 
 
-def _open(file: UploadFile, number: Optional[int] = None) -> Image.Image:
-    which = f"Photo {number}" if number else "This image"
+def _open(file: UploadFile) -> Image.Image:
     data = file.file.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
-        raise HTTPException(413, f"{which} is larger than 25 MB.")
+        raise HTTPException(413, "This image is larger than 25 MB.")
     try:
         image = Image.open(io.BytesIO(data))
         image.load()
         return image
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
-        what = f"{which} is not" if number else "This file is not"
-        raise HTTPException(400, f"{what} an image PaperOS can open. Use JPG, PNG or WebP.")
+        raise HTTPException(400, "This file is not an image PaperOS can open. Use JPG, PNG, WebP or HEIC.")
 
 
 def _stream(data: bytes, media_type: str, headers: Optional[dict] = None) -> StreamingResponse:
@@ -43,44 +46,24 @@ def _stream(data: bytes, media_type: str, headers: Optional[dict] = None) -> Str
     return StreamingResponse((data[i:i + step] for i in range(0, len(data), step)), media_type=media_type, headers=headers)
 
 
-def _answer(photos: list[Image.Image], document: Document) -> StreamingResponse:
-    def url(photo: Image.Image) -> str:
-        buffer = io.BytesIO()
-        photo.save(buffer, "JPEG", quality=88)
-        return "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode()
-
-    images = [url(p) for p in photos]
-    answer = {
-        "image": images[0],
-        "images": images,
-        "document": document,
-        "formats": _formats(document.type),
-        "part_formats": {p.type: _formats(p.type) for p in document.parts},
-    }
-    return _stream(json.dumps(jsonable_encoder(answer)).encode(), "application/json")
-
-
 @app.post("/api/read")
 def read(file: UploadFile = File(...), kind: Optional[Kind] = Form(None)):
+    """One photo. The browser asks for several photos one after the other and joins the answers (static/notebook.js)."""
     image = _open(file)
     try:
         photo, document = read_photo(image, kind)
     except ReaderError as e:
         raise HTTPException(502, str(e))
-    return _answer([photo], document)
-
-
-@app.post("/api/read-many")
-def read_many(files: list[UploadFile] = File(...), kind: Optional[Kind] = Form(None)):
-    """Several photos, read one after the other, make one document."""
-    if len(files) > MAX_PHOTOS:
-        raise HTTPException(413, f"PaperOS reads up to {MAX_PHOTOS} photos at once.")
-    images = [_open(f, i) for i, f in enumerate(files, 1)]
-    try:
-        photos, document = read_photos(images, kind)
-    except ReaderError as e:
-        raise HTTPException(502, str(e))
-    return _answer(photos, document)
+    buffer = io.BytesIO()
+    photo.save(buffer, "JPEG", quality=88)
+    answer = {
+        "image": "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode(),
+        "size": photo.size,
+        "document": document,
+        "box": place(document),
+        "formats": {k: _formats(k) for k in get_args(Kind)},
+    }
+    return _stream(json.dumps(jsonable_encoder(answer)).encode(), "application/json")
 
 
 def _formats(kind: str) -> list[dict]:
@@ -114,11 +97,57 @@ def check_code(code: Code):
     return {"line": problem.line, "message": problem.message} if problem else {"line": None, "message": ""}
 
 
+@app.get("/api/corrections")
+def corrections_possible():
+    return {"possible": corrections.possible()}
+
+
+@app.post("/api/corrections")
+def keep_correction(file: UploadFile = File(...), read: str = Form(max_length=5_000_000), expected: str = Form(max_length=5_000_000)):
+    """The person said yes to keeping this photo and their corrected page as a test."""
+    if not corrections.possible():
+        raise HTTPException(409, "PaperOS cannot keep pages here.")
+    try:
+        pages = [Document.model_validate_json(text) for text in (read, expected)]
+    except ValidationError:
+        raise HTTPException(422, "This page is damaged. Read it again.")
+    corrections.keep(_open(file), *pages)
+    return {"kept": True}
+
+
+class Drawio(BaseModel):
+    xml: str = Field(max_length=5_000_000)
+
+
+@app.post("/api/from-drawio")
+def read_drawio(file: Drawio):
+    """A diagram that was edited in draw.io, back in the middle JSON."""
+    try:
+        diagram, lost = from_drawio(file.xml)
+    except DrawioError as e:
+        raise HTTPException(422, str(e))
+    return {"diagram": diagram, "lost": lost}
+
+
 @app.post("/api/preview")
 def preview(document: Document):
     if document.type not in PREVIEWS or document.is_empty():
         raise HTTPException(404, "Nothing to show yet.")
-    return Response(PREVIEWS[document.type](document), media_type="application/xml")
+    try:
+        shown = PREVIEWS[document.type](document)
+    except ExportError as e:
+        raise HTTPException(422, str(e))
+    return Response(shown, media_type="text/html" if document.type == "mixed" else "application/xml",
+                    headers={"Content-Security-Policy": "sandbox"} if document.type == "mixed" else None)
 
 
-app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True))
+class Current(StaticFiles):
+    """The browser asks whether a file changed before it uses its own copy: old page code must never meet a new server."""
+
+    def file_response(self, *args, **kwargs):
+        answer = super().file_response(*args, **kwargs)
+        answer.headers["Cache-Control"] = "no-cache"
+        return answer
+
+
+app.mount("/", Current(directory=Path(__file__).parent / "static", html=True))

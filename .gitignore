@@ -6,6 +6,7 @@ __pycache__/
 out/
 
 # Kept on this computer only
+corrections/
 CLAUDE.md
 samples/tests/
 *.msi

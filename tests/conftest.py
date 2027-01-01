@@ -9,6 +9,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SAMPLES = ROOT / "samples"
 load_dotenv(ROOT / ".env")
 os.environ.setdefault("GEMINI_WAIT", "40")  # the test suite sends far more images per minute than a person
+os.environ["PAPEROS_CODE"] = ""  # whatever .env says
+os.environ["PAPEROS_CORRECTIONS"] = str(ROOT / "out" / "no-corrections")  # tests never touch the real ones
 os.environ["PAPEROS_CACHE"] = "0"  # repeated live reads must really be repeated
 
 

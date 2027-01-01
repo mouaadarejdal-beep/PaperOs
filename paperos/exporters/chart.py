@@ -111,10 +111,12 @@ def to_py(c: Chart, path: Path) -> None:
                                    series="\n".join(lines), draw=_DRAW[c.kind]), "utf-8")
 
 
-def picture(c: Chart, fmt: str) -> bytes:
+def picture(c: Chart, fmt: str, size: tuple[float, float] = (7, 4)) -> bytes:
+    """`size` in inches. A small chart is drawn larger and scaled down, so that its labels fit."""
     from matplotlib.figure import Figure  # no pyplot: it is not safe in a web server
 
-    figure = Figure(figsize=(7, 4))
+    grow = max(1.0, 4.0 / size[0], 2.4 / size[1])
+    figure = Figure(figsize=(size[0] * grow, size[1] * grow))
     ax = figure.subplots()
     data = rows(c)[1:]
     width = 0.8 / max(1, len(c.series))
@@ -137,6 +139,6 @@ def picture(c: Chart, fmt: str) -> bytes:
     return out.getvalue()
 
 
-def to_svg_text(c: Chart) -> str:
-    svg = picture(c, "svg").decode("utf-8")
+def to_svg_text(c: Chart, size: tuple[float, float] = (7, 4)) -> str:
+    svg = picture(c, "svg", size).decode("utf-8")
     return svg[svg.index("<svg"):]

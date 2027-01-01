@@ -2,6 +2,7 @@ google-genai
 pydantic>=2
 python-dotenv
 pillow
+pi-heif
 numpy
 opencv-python-headless
 openpyxl
@@ -11,7 +12,9 @@ python-multipart
 python-docx
 python-pptx
 latex2mathml
-matplotlib
+matplotlib>=3.11
+python-bidi
+arabic-reshaper
 reportlab
 pypdf
 lxml

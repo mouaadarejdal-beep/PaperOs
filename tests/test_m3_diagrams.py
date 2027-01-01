@@ -116,7 +116,7 @@ def test_shape_only_one_read_saw_is_added_and_flagged():
 
 def test_browser_edit_diagram(page, fake_reader, tmp_path):
     fake_reader(Document(type="diagram", diagram=FLOW))
-    page.set_input_files("input[type=file]", SAMPLES / "diagrams" / next(iter(DIAGRAMS)))
+    page.set_input_files("#drop input", SAMPLES / "diagrams" / next(iter(DIAGRAMS)))
     page.wait_for_selector("#review .board .joint-element")
     start = page.locator(".joint-element[model-id='n:a']")
     start.dblclick()  # rename in place
@@ -146,7 +146,7 @@ def test_browser_edit_diagram(page, fake_reader, tmp_path):
 
 def test_browser_diagram_add_connect_undo(page, fake_reader, tmp_path):
     fake_reader(Document(type="diagram", diagram=FLOW))
-    page.set_input_files("input[type=file]", SAMPLES / "diagrams" / next(iter(DIAGRAMS)))
+    page.set_input_files("#drop input", SAMPLES / "diagrams" / next(iter(DIAGRAMS)))
     page.wait_for_selector("#review .board .joint-element")
     assert page.locator("#doubts").text_content() == ""
     page.click(".board .shapes button[data-shape=ellipse]")

@@ -38,7 +38,7 @@ def test_upload_edit_export(fake_reader):
     assert answer.status_code == 200
     body = answer.json()
     assert body["image"].startswith("data:image/jpeg;base64,")
-    assert [f["id"] for f in body["formats"]] == ["xlsx", "csv"]
+    assert [f["id"] for f in body["formats"]["table"]] == ["xlsx", "csv"]
     document = body["document"]
     document["table"]["rows"][1][1]["text"] = "$9"
     out = client.post("/api/export/xlsx", json=document)
@@ -83,7 +83,7 @@ def test_wrong_format_or_kind_is_refused(fake_reader):
 
 def test_browser_upload_fix_export(page, fake_reader, tmp_path):
     fake_reader(DOC)
-    page.set_input_files("input[type=file]", TABLE_PHOTO)
+    page.set_input_files("#drop input", TABLE_PHOTO)
     page.wait_for_selector("#review table")
     assert page.locator("#photo").evaluate("i => i.naturalWidth") > 0
     cell = page.locator("td.unsure")
@@ -101,7 +101,7 @@ def test_browser_upload_fix_export(page, fake_reader, tmp_path):
 
 def test_text_from_a_photo_is_never_run_as_html(page, fake_reader):
     fake_reader(Document(type="table", table=Table(rows=[[Cell(text="<img src=x onerror=boom()>")]])))
-    page.set_input_files("input[type=file]", TABLE_PHOTO)
+    page.set_input_files("#drop input", TABLE_PHOTO)
     page.wait_for_selector("#review table")
     assert page.locator("#review td img").count() == 0
 
@@ -128,7 +128,7 @@ def test_backup_model_also_sees_rotation(name, turned):
 
 @pytest.mark.live
 def test_browser_full_flow_with_real_photo(page, tmp_path):
-    page.set_input_files("input[type=file]", TABLE_PHOTO)
+    page.set_input_files("#drop input", TABLE_PHOTO)
     page.wait_for_selector("#review table", timeout=110_000)  # includes pauses for the rate limit
     cell = page.locator("#review tr").nth(1).locator("td, th").nth(1)
     cell.click()

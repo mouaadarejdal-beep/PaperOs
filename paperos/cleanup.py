@@ -4,10 +4,14 @@ from typing import Optional, Union
 
 import cv2
 import numpy as np
+from pi_heif import register_heif_opener
 from PIL import Image, ImageOps
 
 MAX_SIDE = 2048
 DETAIL_SIDE = 4096  # for zooming in on one region
+
+
+register_heif_opener()  # iPhone photos
 
 
 def load(source: Union[str, Path, Image.Image]) -> Image.Image:

@@ -10,15 +10,18 @@ from typing import Optional
 
 from PIL import Image
 
+from paperos import ink
+from paperos.direction import without_marks
 from paperos.latex import canonical
 from paperos.model import LANGUAGES, Chart, Code, Diagram, Document, Look, Math, Node, Table, Text
 from paperos.reader import Reader, ReaderError
-from paperos.regions import combine, keep_photos
+from paperos.measure import shapes
+from paperos.regions import combine, leave_out_unread
 from paperos.syntax import describe, find_problem
 from paperos.values import parse_value
 
 DOUBTFUL = 0.5
-_TOTAL = re.compile(r"\b(sub-?\s?total|total|sum)\b", re.I)
+_TOTAL = re.compile(r"\b(sub-?\s?total|sous-?\s?total|total|totaux|sum|somme|\u0627\u0644\u0645\u062c\u0645\u0648\u0639|\u0645\u062c\u0645\u0648\u0639|\u0627\u0644\u0625\u062c\u0645\u0627\u0644\u064a|\u0627\u0644\u0627\u062c\u0645\u0627\u0644\u064a)\b", re.I)
 
 
 class CheckedReader:
@@ -38,6 +41,10 @@ class CheckedReader:
             except ReaderError:
                 pass
         return []  # the two reads also say where things are, only less precisely
+
+    def drawings(self, image: Image.Image) -> int:
+        """How many separate drawings are on the page."""
+        return sum(f.type in ("diagram", "chart", "image") for f in self._find(image))
 
     def read(self, image: Image.Image, kind: str, detail: Optional[Image.Image] = None) -> Document:
         """`detail` is a sharper copy of the image, to zoom in on the regions of a mixed page."""
@@ -70,6 +77,9 @@ class CheckedReader:
             combine(best, docs[1] if len(docs) > 1 else None, detail or image, getattr(reader, "zoom", reader.read), found)
         elif len(docs) > 1:
             best = _compare(*docs)
+        if best.diagram:
+            best.diagram = shapes(best.diagram, image)
+            ink.check(best, image)
         for part in best.parts or [best]:
             wrong = check_totals(part.table) if part.table else None
             if wrong:
@@ -81,7 +91,7 @@ class CheckedReader:
             best.warnings += [w for w in part.warnings if w not in best.warnings]
             part.warnings = []
         if in_regions:
-            keep_photos(best, detail or image)
+            leave_out_unread(best)
         return best
 
 
@@ -266,12 +276,14 @@ def _key(source, target, edge):
 
 def _distance(da: Diagram, a: Node, db: Diagram, b: Node) -> float:
     far = math.hypot(a.cx / da.width - b.cx / db.width, a.cy / da.height - b.cy / db.height)
-    return far + (0 if _same(a.text) == _same(b.text) else 0.3)
+    # "Data sience" and "Data science" are one shape that was spelled twice, not two shapes.
+    alike = SequenceMatcher(None, str(_same(a.text) or ""), str(_same(b.text) or "")).ratio() if a.text or b.text else 1.0
+    return far + 0.3 * (1 - alike)
 
 
 def _same(text: str):
     value = parse_value(text).value
-    return re.sub(r"\s+", " ", value).casefold() if isinstance(value, str) else value
+    return re.sub(r"\s+", " ", without_marks(value)).casefold() if isinstance(value, str) else value
 
 
 def _flag(table: Table, where: set) -> None:

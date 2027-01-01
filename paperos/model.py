@@ -2,7 +2,7 @@
 import re
 from typing import Annotated, Literal, Optional, Union
 
-from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, Field, PositiveFloat, field_validator, model_validator
 
 UNSURE_BELOW = 0.8
 
@@ -23,6 +23,8 @@ class Cell(BaseModel):
 class Table(BaseModel):
     """Rows hold only the cells that start there, like HTML: cells covered by a span are left out."""
     rows: list[list[Cell]]
+    widths: list[PositiveFloat] = Field(default_factory=list, description="Shares of the columns, measured on the photo")
+    heights: list[PositiveFloat] = Field(default_factory=list, description="Shares of the rows, measured on the photo")
 
     def placed(self) -> list[tuple[int, int, Cell]]:
         """(row, column, cell) with spans taken into account."""
@@ -39,6 +41,17 @@ class Table(BaseModel):
                         taken.add((r + dr, c + dc))
                 c += cell.colspan
         return out
+
+    def without_blank_rows(self) -> "Table":
+        """The gap between two ruled lines is sometimes read as a row. Rows that share a merged cell with another row stay."""
+        placed = self.placed()
+        tied = {r + i for r, _, cell in placed if cell.rowspan > 1 for i in range(cell.rowspan)}
+        written = {r for r, _, cell in placed if cell.text.strip()}
+        keep = [r for r in range(len(self.rows)) if r in written or r in tied]
+        if not written or len(keep) == len(self.rows):
+            return self
+        heights = [self.heights[r] for r in keep] if len(self.heights) == len(self.rows) else []
+        return self.model_copy(update={"rows": [self.rows[r] for r in keep], "heights": heights})
 
     def grid(self) -> list[list[str]]:
         """Plain rectangle of text; a merged cell keeps its text in the top-left corner."""
@@ -82,6 +95,7 @@ class Edge(BaseModel):
     confidence: float = 1.0
     color: Color = None
     dashed: bool = False
+    via: list[tuple[float, float]] = Field(default_factory=list, max_length=8, description="Points a curved line goes through")
 
 
 class Diagram(BaseModel):
@@ -91,11 +105,17 @@ class Diagram(BaseModel):
     edges: list[Edge] = Field(default_factory=list)
 
     def tidy(self) -> "Diagram":
-        """Line up shapes that are almost aligned, and make them wide enough for their longest word."""
+        """Line up shapes that are almost aligned. They keep the size they have on paper, except when their longest word would
+        not even fit in small letters."""
         d = self.model_copy(deep=True)
+        lines, d.edges = d.edges, []
+        for e in lines:  # a plain line is sometimes listed twice, once from each of its ends
+            if e.arrow != "none" or not any(o.arrow == "none" and (o.source, o.target, o.label) == (e.target, e.source, e.label)
+                                            for o in d.edges):
+                d.edges.append(e)
         for n in d.nodes:
-            slack = 1.5 if n.shape in ("ellipse", "diamond") else 1.0
-            needed = max((len(word) for word in n.text.split()), default=0) * 10.5 * slack + 12
+            slack = 1.6 if n.shape == "diamond" else 1.3 if n.shape == "ellipse" else 1.0
+            needed = max((len(word) for word in n.text.split()), default=0) * 5.6 * slack + 8
             if n.shape not in ("person", "text") and n.w < needed:
                 n.x, n.w = n.cx - needed / 2, needed
         for centre, corner, size, limit in (("cx", "x", "w", d.width * 0.03), ("cy", "y", "h", d.height * 0.03)):
@@ -223,7 +243,7 @@ class Box(BaseModel):
 
 class Document(BaseModel):
     """`type` says which one of the other fields is filled. A mixed page has parts, in reading order.
-    A part of type "image" has no reading, only a picture."""
+    A part of type "image" is a sketch the reader found but cannot write down: it never reaches the finished document."""
     type: Union[Kind, Literal["image"]]
     table: Optional[Table] = None
     diagram: Optional[Diagram] = None
@@ -233,12 +253,11 @@ class Document(BaseModel):
     code: Optional[Code] = None
     parts: list["Document"] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    sheets: list[tuple[PositiveFloat, PositiveFloat]] = Field(default_factory=list, max_length=100, description="Width and height of each photo")
+    arrange: Literal["paper", "clean"] = Field("paper", description="Sizes and places as on paper, or one part after the other")
     # Only for the parts of a mixed page:
     box: Optional[Box] = None
     color: Optional[Str] = Field(None, description="Colour of the ink, when it was recognised")
-    picture: str = Field("", pattern=r"^[A-Za-z0-9+/=]*$", description="This region of the photo, a JPEG in base64")
-    show: Literal["reading", "photo", "both"] = Field("reading", description="What exports and the review page contain")
-    note: Str = Field("", description="Warning printed with the picture")
     beside: bool = Field(True, description="Off once the user moved the part: it no longer sits next to others")
     page: int = Field(0, ge=0, le=99, description="The photo this part comes from, when several photos make one document")
 
@@ -250,7 +269,7 @@ class Document(BaseModel):
         return parts
 
     def is_empty(self) -> bool:
-        return not (self.picture or (self.table and self.table.rows) or (self.diagram and self.diagram.nodes)
+        return not ((self.table and self.table.rows) or (self.diagram and self.diagram.nodes)
                     or (self.math and self.math.equations) or (self.text and self.text.blocks)
                     or (self.code and any(line.text.strip() for line in self.code.lines))
                     or (self.chart and self.chart.categories and self.chart.series)

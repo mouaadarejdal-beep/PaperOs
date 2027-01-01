@@ -1,11 +1,49 @@
+import { drawioLink } from "./drawio.js";
 import { editors } from "./editors.js";
+import * as library from "./library.js";
+import { readAll } from "./notebook.js";
 
 const $ = (selector) => document.querySelector(selector);
-const state = { files: [], doc: null, turn: 0 };
+const state = { files: [], doc: null, turn: 0, page: null };
+
+// An access code can stand in front of the app (access.py). My pages open without it: they are in this browser.
+const access = { needed: false, open: true, back: "start" };
+fetch("/api/session").then((answer) => answer.json()).then((now) => {
+  Object.assign(access, now);
+  if (!access.open && document.body.dataset.view === "start") signIn();
+}).catch(() => {}); // no connection: the app itself says so when it is needed
+function signIn() {
+  const from = document.body.dataset.view;
+  if (from === "login") return;
+  Object.assign(access, { needed: true, open: false, back: from === "busy" ? "busy" : from });
+  state.turn++; // what was being read cannot go on
+  view("login");
+  $("#login input").focus();
+}
+$("#login form").onsubmit = async (e) => {
+  e.preventDefault();
+  showError();
+  const button = $("#login button");
+  button.disabled = true;
+  try {
+    await ask("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: $("#login input").value }) });
+    access.open = true;
+    $("#login input").value = "";
+    if (access.back === "busy") read(state.files); // the photos that were waiting
+    else view(access.back);
+  } catch (error) {
+    showError(error.message);
+    $("#login input").select();
+  } finally {
+    button.disabled = false;
+  }
+};
 
 function view(name) {
+  if (name === "start" && !access.open) return signIn();
   document.body.dataset.view = name;
-  $("#again").hidden = name === "start" || name === "landing";
+  $("#again").hidden = name === "start" || name === "landing" || name === "library" || name === "login";
   if (name !== "work") scrollTo({ top: 0 });
 }
 
@@ -22,11 +60,12 @@ async function ask(url, options) {
     throw new Error("PaperOS is not answering. Check that it is still running.");
   }
   if (answer.ok) return answer;
+  if (answer.status === 401) signIn();
   const body = await answer.json().catch(() => ({}));
   throw new Error(typeof body.detail === "string" ? body.detail : "Something went wrong. Try again.");
 }
 
-const MAX_PHOTOS = 10;
+const MAX_PHOTOS = 40;
 // Vercel refuses uploads over 4.5 MB. On the user's own computer photos are sent as they are.
 const MAX_UPLOAD = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) ? Infinity : 4_000_000;
 
@@ -56,29 +95,40 @@ async function shrink(file, bytes) {
 
 // One photo, or several that become one document.
 async function read(files, kind) {
+  if (kind === "mixed" && files.length > 1) kind = null; // several photos always make a mixed document
+  const tooMany = files.length - MAX_PHOTOS;
   files = files.slice(0, MAX_PHOTOS);
   const turn = ++state.turn; // a newer photo makes older answers irrelevant
   const before = document.body.dataset.view === "work" ? "work" : "start";
-  showError();
+  showError(tooMany > 0 ? `PaperOS reads up to ${MAX_PHOTOS} photos at once, so the last ${tooMany} are left out.` : "");
   state.files = files;
-  URL.revokeObjectURL($("#busy-photo").src);
-  $("#busy-photo").src = URL.createObjectURL(files[0]);
-  $("#busy-text").textContent = files.length > 1
-    ? `Reading ${files.length} photos into one document\u2026 up to half a minute each.`
-    : "Reading your page\u2026 a few seconds, up to half a minute for a mixed page.";
   view("busy");
-  const form = new FormData();
-  for (const file of files) form.append(files.length > 1 ? "files" : "file", await shrink(file, MAX_UPLOAD / files.length));
-  if (turn !== state.turn) return;
-  if (kind) form.append("kind", kind);
+  const progress = (i, file, again) => {
+    URL.revokeObjectURL($("#busy-photo").src);
+    $("#busy-photo").src = URL.createObjectURL(file);
+    $("#busy-text").textContent = files.length < 2 ? "Reading your page\u2026 a few seconds, up to half a minute for a mixed page."
+      : again ? `Trying page ${i + 1} again\u2026` : `Reading page ${i + 1} of ${files.length}\u2026`;
+    $("#busy progress").hidden = files.length < 2;
+    $("#busy progress").max = files.length;
+    $("#busy progress").value = again ? files.length : i;
+  };
+  const readOne = async (file) => {
+    const form = new FormData();
+    form.append("file", await shrink(file, MAX_UPLOAD));
+    if (kind) form.append("kind", kind);
+    return (await ask("/api/read", { method: "POST", body: form })).json();
+  };
   try {
-    const url = files.length > 1 ? "/api/read-many" : "/api/read";
-    const { images, document: doc, formats, part_formats: partFormats } = await (await ask(url, { method: "POST", body: form })).json();
-    if (turn !== state.turn) return;
+    const answer = await readAll(files, readOne, progress, () => turn === state.turn);
+    if (!answer) return;
+    const { images, document: doc } = answer;
+    const formats = answer.formats[doc.type], partFormats = answer.formats;
+    await finishSaving();
     state.doc = doc;
     showPhotos(images);
     showDocument(formats, partFormats);
     view("work");
+    keep(images, formats, partFormats);
   } catch (error) {
     if (turn !== state.turn) return;
     if (state.doc) $("#kind").value = state.doc.type;
@@ -86,6 +136,88 @@ async function read(files, kind) {
     showError(error.message);
   }
 }
+
+// ---------------------------------------------------------------- my pages (library.js)
+
+// A new page goes in the library as soon as it is read.
+function keep(images, formats, partFormats) {
+  const now = Date.now(), { doc } = state;
+  const name = state.files[0]?.name.replace(/\.[^.]*$/, "") || "Page";
+  state.page = { id: crypto.randomUUID(), title: "", file: name, created: now, updated: now, images, formats, partFormats, thumb: "", written: "",
+    original: JSON.stringify(doc) };
+  history.replaceState(null, "", `#page-${state.page.id}`);
+  const { page } = state;
+  page.ready = library.thumbnail(images[0]).catch(() => "").then((thumb) => { page.thumb = thumb; });
+  navigator.storage?.persist?.().catch(() => {});
+  saveSoon(0);
+}
+
+let saving = null;
+function saveSoon(wait = 600) {
+  clearTimeout(saving);
+  if (state.page) saving = setTimeout(store, wait);
+}
+async function store() {
+  clearTimeout(saving);
+  saving = null;
+  const { page, doc } = state;
+  if (!page || !doc) return;
+  const written = JSON.stringify(doc);
+  if (written === page.written) return;
+  try {
+    await page.ready;
+    const { ready, written: _, ...rest } = page;
+    const known = await library.get(page.id); // it may have been renamed in the list
+    const title = known?.named ? known.title : library.titleOf(doc, page.file);
+    await library.put({ ...rest, title, named: known?.named || false, kind: doc.type, updated: page.written ? Date.now() : page.updated,
+      doc: JSON.parse(written), words: library.wordsOf(doc).join(" ") });
+    page.written = written;
+    if (state.page === page) $("#saved").textContent = "Saved in this browser";
+  } catch {
+    if (state.page === page) $("#saved").textContent = "Not saved: this browser has no room for it";
+  }
+}
+const finishSaving = () => (saving ? store() : Promise.resolve());
+
+async function openPage(id) {
+  const page = await library.get(id).catch(() => null);
+  if (!page) return false;
+  await finishSaving();
+  state.turn++;
+  showError();
+  const { doc, ...rest } = page;
+  if (doc.parts) doc.parts = doc.parts.filter((part) => part.type !== "image"); // pages saved before photo pieces were dropped
+  // Another type can still be chosen: the kept photos are read again.
+  state.files = await Promise.all(page.images.map(async (src, i) =>
+    new File([await (await fetch(src)).blob()], `${page.file || page.title}${i ? `-${i + 1}` : ""}.jpg`, { type: "image/jpeg" })));
+  state.doc = doc;
+  state.page = { ...rest, written: JSON.stringify(doc), ready: null };
+  history.replaceState(null, "", `#page-${id}`);
+  $("#saved").textContent = "Saved in this browser";
+  showPhotos(page.images);
+  showDocument(page.formats, page.partFormats);
+  view("work");
+  return true;
+}
+async function showLibrary() {
+  await finishSaving();
+  reset("library");
+  history.replaceState(null, "", "#pages");
+  await library.show($("#library"), openPage, showError);
+  if (access.needed && access.open) {
+    const out = Object.assign(document.createElement("button"), { type: "button", textContent: "Sign out" });
+    out.onclick = async () => {
+      await ask("/api/logout", { method: "POST" }).catch((error) => showError(error.message));
+      access.open = false;
+      out.remove();
+    };
+    $("#library .bar").append(out);
+  }
+}
+$("#mine").onclick = showLibrary;
+for (const event of ["input", "change", "click", "keyup", "pointerup"]) $("#review").addEventListener(event, () => saveSoon());
+document.addEventListener("visibilitychange", () => { if (document.hidden) finishSaving(); });
+addEventListener("pagehide", finishSaving);
 
 // The cleaned photos next to the result; the first one is #photo. Data URLs cannot be opened directly, so a click opens a copy.
 function showPhotos(images) {
@@ -107,7 +239,7 @@ function showPhotos(images) {
 }
 
 function downloads(formats, getDocument, suffix = () => "") {
-  return formats.map(({ id, label }) => {
+  const buttons = formats.map(({ id, label }) => {
     const button = document.createElement("button");
     button.type = "button";
     button.dataset.format = id;
@@ -115,9 +247,31 @@ function downloads(formats, getDocument, suffix = () => "") {
     button.onclick = () => save(getDocument(), id, button, suffix());
     return button;
   });
+  return formats.some((f) => f.id === "drawio") ? [...buttons, openInDrawio(getDocument)] : buttons;
+}
+
+function openInDrawio(getDocument) {
+  const button = Object.assign(document.createElement("button"), { type: "button", className: "drawio-open",
+    textContent: "Open in draw.io", title: "Opens the diagram at app.diagrams.net in a new tab, ready to edit" });
+  button.dataset.format = "open-drawio";
+  button.onclick = async () => {
+    showError();
+    const tab = open("", "_blank"); // now, while the click still allows it
+    if (tab) tab.opener = null;
+    try {
+      const link = await drawioLink(getDocument().diagram);
+      if (tab) tab.location.replace(link);
+      else showError("Your browser blocked the new tab. Allow pop-ups for PaperOS and try again.");
+    } catch (error) {
+      tab?.close();
+      showError(error.message);
+    }
+  };
+  return button;
 }
 
 function showDocument(formats, partFormats) {
+  $("#learn").hidden = true;
   const { doc } = state;
   $("#kind").value = doc.type;
   $("#warnings").replaceChildren(...doc.warnings.map((text) => {
@@ -127,14 +281,14 @@ function showDocument(formats, partFormats) {
   }));
   $("#review").replaceChildren();
   editors[doc.type](doc, $("#review"), showDoubts,
-    (part, number) => downloads(partFormats[part.type], () => part, () => `-part${number()}`));
+    (part, number) => downloads(partFormats[part.type] || [], () => part, () => `-part${number()}`));
   showDoubts();
   const overleaf = formats.some((f) => f.id === "tex") ? [openInOverleaf(() => doc)] : [];
   $("#exports").replaceChildren(doc.type === "mixed" ? "Download the whole page as" : "Download as", ...downloads(formats, () => doc),
     ...overleaf);
 }
 
-// Overleaf opens a project from a form posted to it; the LaTeX file (or the .zip with its photos) goes as a data URL.
+// Overleaf opens a project from a form posted to it; the LaTeX file goes as a data URL.
 // Nothing is sent until the user clicks, and then only to Overleaf.
 function openInOverleaf(getDocument) {
   const button = document.createElement("button");
@@ -151,7 +305,6 @@ function openInOverleaf(getDocument) {
       const answer = await ask("/api/export/tex", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(getDocument()),
       });
-      const zip = /\.zip"/.test(answer.headers.get("Content-Disposition")); // a page with photos
       const blob = await answer.blob();
       const data = await new Promise((done, fail) => {
         const reader = new FileReader();
@@ -159,9 +312,8 @@ function openInOverleaf(getDocument) {
         reader.onerror = fail;
         reader.readAsDataURL(blob);
       });
-      const fields = zip
-        ? { snip_uri: `data:application/zip;base64,${data}`, main_document: "page.tex" }
-        : { snip_uri: `data:application/x-tex;base64,${data}`, snip_name: "main.tex" };
+      const fields = { snip_uri: `data:application/x-tex;base64,${data}`, snip_name: "main.tex" };
+      if (/[\u0590-\u08ff]/.test(JSON.stringify(getDocument()))) fields.engine = "xelatex"; // Arabic
       const form = Object.assign(document.createElement("form"), {
         method: "post", action: "https://www.overleaf.com/docs", target: "_blank", hidden: true,
       });
@@ -183,6 +335,7 @@ function openInOverleaf(getDocument) {
 function showDoubts() {
   const count = $("#review").querySelectorAll(".unsure, .unsure-yes").length;
   $("#doubts").textContent = count ? `${count} to check` : "";
+  saveSoon();
 }
 
 // PDF when the server has no browser to make it: this browser prints the page, and "Save as PDF" is one of its printers.
@@ -205,10 +358,11 @@ async function save(doc, format, button, suffix) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(doc),
     });
+    offerTest();
     if (answer.headers.get("Content-Type").startsWith("text/html")) return print(await answer.text());
     const link = document.createElement("a");
     link.href = URL.createObjectURL(await answer.blob());
-    const extension = answer.headers.get("Content-Disposition").match(/\.(\w+)"/)[1]; // LaTeX with photos is a zip
+    const extension = answer.headers.get("Content-Disposition").match(/\.(\w+)"/)[1];
     link.download = `${state.files[0].name.replace(/\.[^.]*$/, "")}${suffix}.${extension}`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
@@ -219,15 +373,83 @@ async function save(doc, format, button, suffix) {
   }
 }
 
+// ---------------------------------------------------------------- learning from corrections (corrections.py)
+
+// What the page says, without how it looks or how sure the reader was.
+const LOOKS = new Set(["confidence", "box", "arrange", "sheets", "runs", "x", "y", "w", "h", "width", "height", "fill", "stroke", "color", "dashed",
+  "via", "beside", "picture", "note", "warnings"]);
+const says = (doc) => JSON.stringify(doc, (key, value) => (LOOKS.has(key) ? undefined : value));
+
+// After a download, once per page: may the photo and the corrected page be kept as a test? Nothing is kept without a yes.
+async function offerTest() {
+  const { page, doc } = state, box = $("#learn");
+  if (!page?.original || page.asked || state.files.length !== 1 || localStorage.getItem("paperos-tests") === "never") return;
+  if (says(JSON.parse(page.original)) === says(doc)) return;
+  const answer = await fetch("/api/corrections").then((r) => r.json()).catch(() => null);
+  if (!answer?.possible || state.page !== page) return;
+  const button = (label, onclick, className = "") => Object.assign(document.createElement("button"), { type: "button", textContent: label, onclick, className });
+  const done = () => { page.asked = true; page.written = ""; saveSoon(0); };
+  box.replaceChildren(Object.assign(document.createElement("p"), {
+    textContent: "You corrected this page. Keep it as a test, so that PaperOS can measure if it reads better? "
+      + "The photo and your corrected page are then saved on the computer that runs PaperOS." }),
+    button("Keep as a test", async () => {
+      const form = new FormData();
+      form.append("file", await shrink(state.files[0], MAX_UPLOAD));
+      form.append("read", page.original);
+      form.append("expected", JSON.stringify(state.doc));
+      try {
+        await ask("/api/corrections", { method: "POST", body: form });
+        done();
+        box.replaceChildren("Kept as a test. Thank you.");
+      } catch (error) {
+        showError(error.message);
+      }
+    }, "dark"),
+    button("No", () => { done(); box.hidden = true; }),
+    button("Never ask", () => { localStorage.setItem("paperos-tests", "never"); box.hidden = true; }));
+  box.hidden = false;
+}
+
 function reset(to = "start") {
+  finishSaving(); // takes what it needs before the page is let go
   state.turn++;
-  state.doc = null;
+  state.doc = state.page = null;
+  history.replaceState(null, "", to === "start" ? "#upload" : location.pathname);
   showError();
   view(to);
 }
 
-const input = $("input[type=file]");
-const images = (files) => [...files].filter((f) => f.type.startsWith("image/"));
+const input = $("#drop input");
+// Windows does not know what an iPhone photo (.heic) is, so its type is empty there.
+const images = (files) => [...files].filter((f) => f.type.startsWith("image/") || /\.hei[cf]$/i.test(f.name));
+
+// Phone camera: one shot at a time, so the pages wait in a tray until they are all there.
+const shots = [];
+function showTray() {
+  $("#tray").hidden = !shots.length;
+  $("#tray ul").replaceChildren(...shots.map((shot, i) => {
+    const img = Object.assign(document.createElement("img"), { src: URL.createObjectURL(shot), alt: `Page ${i + 1}` });
+    img.onload = () => URL.revokeObjectURL(img.src);
+    const gone = Object.assign(document.createElement("button"), { type: "button", textContent: "\u00d7", ariaLabel: `Remove page ${i + 1}` });
+    gone.onclick = () => { shots.splice(i, 1); showTray(); };
+    const li = document.createElement("li");
+    li.append(img, gone);
+    return li;
+  }));
+  $("#tray > button").textContent = shots.length > 1 ? `Read ${shots.length} pages` : "Read this page";
+  $("#camera").firstChild.textContent = shots.length ? "Take the next page" : "Take a photo";
+  $("#camera").classList.toggle("dark", !shots.length);
+  $("#camera").hidden = shots.length >= MAX_PHOTOS;
+}
+$("#camera input").onchange = (e) => {
+  shots.push(...images(e.target.files));
+  e.target.value = "";
+  showTray();
+};
+$("#tray > button").onclick = () => { read(shots.splice(0)); showTray(); };
+$("#busy-photo").onerror = () => { $("#busy-photo").hidden = true; }; // not every browser can show .heic
+$("#busy-photo").onload = () => { $("#busy-photo").hidden = false; };
+if ("serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
 input.onchange = () => {
   const files = images(input.files);
   input.value = ""; // so that the same file can be chosen again
@@ -250,7 +472,13 @@ $("#kind").onchange = (e) => read(state.files, e.target.value);
 $("#again").onclick = () => reset("start");
 $("#home").onclick = () => reset("landing");
 for (const button of document.querySelectorAll(".go")) button.onclick = () => view("start");
-if (location.hash === "#upload") view("start");
+function route() {
+  if (location.hash === "#upload") view("start");
+  else if (location.hash === "#pages") showLibrary();
+  else if (location.hash.startsWith("#page-")) openPage(location.hash.slice(6)).then((found) => { if (!found) showLibrary(); });
+}
+addEventListener("hashchange", route);
+route();
 
 // Landing page: the chips take turns, and sections fade in once they scroll into view.
 const SAYS = { text: "Notes become Word", table: "Tables become Excel", chart: "Charts become Excel and Python",

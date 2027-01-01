@@ -7,6 +7,7 @@ from openpyxl.comments import Comment
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from paperos.direction import table_is_rtl
 from paperos.model import UNSURE_BELOW, Table
 from paperos.values import parse_value
 
@@ -15,6 +16,7 @@ def to_xlsx(table: Table, path: Path) -> None:
     wb = Workbook()
     ws = wb.active
     ws.title = "Table"
+    ws.sheet_view.rightToLeft = table_is_rtl(table) or None
     widths: dict[int, int] = {}
     for r, c, cell in table.placed():
         target = ws.cell(r + 1, c + 1)

@@ -12,7 +12,7 @@ Take a photo of something written or drawn on paper. Get a file you can edit on 
 | Code (Python, Java, C, JavaScript and 16 more) | the source file (.py, .java, .c...), Jupyter notebook, Word and PDF with colours, Markdown, LaTeX |
 | Mixed pages (notes with equations, tables, drawings...) | the whole page as Word, PDF, LaTeX or Markdown, or each part in its own formats |
 
-PaperOS cuts the sheet out of the photo and sees it from straight above, turns it upright, evens out the light and works out what kind of page it is. Whiteboard photos lose their glare. You then see the photo next to the result, fix what needs fixing, and download. Several photos (pages of notes, a whiteboard and a sheet) can be read into one document, and every LaTeX export opens in Overleaf with one click.
+PaperOS cuts the sheet out of the photo and sees it from straight above, turns it upright, evens out the light and works out what kind of page it is. Whiteboard photos lose their glare. You then see the photo next to the result, fix what needs fixing, and download. Up to 40 photos (a whole notebook) can be read into one document with a table of contents, and every LaTeX export opens in Overleaf with one click.
 
 ## Setup (Windows)
 
@@ -49,12 +49,11 @@ Without them PaperOS still finds the sheet and straightens it with OpenCV. `PAPE
 
 Import the repository at https://vercel.com/new and add `GEMINI_API_KEY` under Environment Variables. `app.py` and `vercel.json` do the rest. Differences from your own computer:
 
-- Photos over 4 MB (all photos together) are made smaller in the browser before they are sent.
+- Photos over 4 MB are made smaller in the browser before they are sent.
 - PDF of equations, code and mixed pages opens the print window: choose "Save as PDF".
 - Bent pages are not flattened (UVDoc is not installed there).
-- A reading may take 5 minutes at most, so send fewer photos at once if it stops.
 
-Anyone who has the link uses your Gemini key's quota.
+Anyone who has the link uses your Gemini key's quota. To stop that, also add `PAPEROS_CODE` with a code of at least 12 characters: people then enter it once per device before PaperOS reads anything. Changing the code signs everybody out. In `.env` it works the same way on your own computer.
 
 ## Can I trust the result?
 
@@ -62,7 +61,17 @@ AI models sometimes misread a digit and sound sure about it. So PaperOS reads ev
 
 This catches most mistakes, not all: if both models make the same one, nothing is highlighted. Compare important numbers with the photo. Chart values are measured on the drawing, so they are estimates.
 
-Your photos are sent to Google's Gemini API to be read. "Open in Overleaf" sends the LaTeX file to overleaf.com, and only when you click it. PaperOS itself writes nothing to disk: it only remembers the last answers in memory until you stop it, so that the same photo is not sent twice.
+Your photos are sent to Google's Gemini API to be read. "Open in Overleaf" sends the LaTeX file to overleaf.com, and only when you click it. PaperOS writes no photo to disk on its own: it only remembers the last answers in memory until you stop it, so that the same photo is not sent twice.
+
+### Measure it on your own pages
+
+After you correct a page and download it, PaperOS asks if it may keep the page as a test. If you say yes, the photo (without its location) and your corrected page are saved in `corrections/` on the computer that runs PaperOS, never in git. Then
+
+```powershell
+.venv\Scripts\python -m paperos measure
+```
+
+reads those pages again with Gemini and shows how much is right, and how many mistakes came without a warning. Each run adds a line to `corrections/scores.csv`. PaperOS does not train on these pages: they tell you whether a change made it better or worse. On Vercel there is no disk to keep them on, so it does not ask.
 
 ## A 3-minute demo
 
@@ -82,13 +91,19 @@ A read usually takes 3 to 15 seconds, longer when Gemini is busy. The free Gemin
 .venv\Scripts\python -m pytest -m live -n 3      # reads the photos in samples/ with Gemini
 ```
 
-On a mixed page, PaperOS first finds the regions, then reads tables, charts and diagrams again from close by. Sketches it cannot redraw, and parts it is not sure about, are kept as a photo with a note, in the review page and in the file you download. You choose per part: keep the reading, the photo, or both. LaTeX then comes as a .zip with the photos inside.
+On a mixed page, PaperOS first finds the regions, then reads tables, charts and diagrams again from close by. What it is not sure about is highlighted. The result never contains pieces of the photo: when a sketch cannot be redrawn, the review page says that it is missing. Sizes are measured from the ink on the photo, so shapes, code, letters and table columns come out as large as they are on the paper.
 
 PDFs of mixed pages, and of equations with matrices, are made by the Edge or Chrome on your computer.
 
 The browser tests use Microsoft Edge. Tests that need Word, PowerPoint, Excel or LaTeX are skipped when the program is missing.
 
 Files in `samples/` whose name starts with `generated-`, and everything in `samples/code`, `samples/photos` (sheets on a desk, two of them bent) and `samples/whiteboard` (marker with glare), were drawn by `scripts/make_samples.py`. The others are real photos and screenshots. How the code is organised is described in `docs/plan.md`.
+
+## My pages, phones and languages
+
+- **My pages** keeps every page you read, with your corrections, in your own browser: search, rename, reopen, delete. Nothing of it is on a server, so it does not follow you to another device.
+- **On a phone** open PaperOS and choose "Add to Home Screen" to install it. "Take a photo" collects page after page before reading them. iPhone photos (HEIC) work as they are.
+- **French and Arabic** are read in their own script. Arabic runs from right to left in the editor and in every file; LaTeX with Arabic needs XeLaTeX (Overleaf is told so). In Excel, 3,5 and 1 234,50 € and 12,50 DH become numbers; 1,234 is read as one thousand.
 
 ## Editing the result
 

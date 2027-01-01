@@ -1,5 +1,7 @@
 // The diagram editor: a whiteboard drawn with JointJS (vendor/joint). The diagram in the middle JSON stays the only
 // source of truth: every change is written into `doc.diagram`, and the board is drawn again from it.
+import { openDrawio } from "./drawio.js";
+
 const UNSURE_BELOW = 0.8;
 const INK = "#1b2040";
 const FONT = "Segoe UI, Arial, sans-serif";
@@ -49,12 +51,34 @@ function defineShapes() {
   });
 }
 
-function element(n) {
+// One letter size for the whole diagram, worked out as in exporters/diagram.py: the largest with which every label fits.
+function letterSize(nodes) {
+  const labels = nodes.filter((n) => n.text?.trim() && n.shape !== "person");
+  if (!labels.some((n) => n.shape !== "text")) return 17;
+  const fits = (n, size) => {
+    const room = n.shape === "ellipse" ? n.w * 0.8 : n.shape === "diamond" ? n.w * 0.65 : n.shape === "text" ? n.w * 1.15 : n.w - 8;
+    const wide = (words) => words.length * size * 0.56;
+    let lines = 0, longest = 0;
+    for (const paragraph of n.text.split("\n")) {
+      let line = "";
+      for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+        longest = Math.max(longest, wide(word));
+        if (line && wide(`${line} ${word}`) > room) { lines++; line = word; } else line = line ? `${line} ${word}` : word;
+      }
+      if (line) lines++;
+    }
+    return longest <= room && lines * size * 1.24 <= n.h * ({ ellipse: 0.75, diamond: 0.6, text: 1.3 }[n.shape] || 0.9);
+  };
+  for (let size = 22; size > 9; size--) if (labels.every((n) => fits(n, size))) return size;
+  return 9;
+}
+
+function element(n, size = 17) {
   const { shapes } = joint;
   const ink = n.stroke || INK;
   const hollow = n.shape === "ellipse" && !n.text; // Venn circles must not hide each other
   const body = { stroke: ink, strokeWidth: 1.5, fill: hollow ? (n.fill || "transparent") : (n.fill || "#ffffff"), fillOpacity: hollow && n.fill ? 0.35 : 1 };
-  const label = { text: n.text, fill: ink, fontSize: 17, fontFamily: FONT, textWrap: { width: "calc(w-12)", height: null } };
+  const label = { text: n.text, fill: ink, fontSize: size, fontFamily: FONT, textWrap: { width: "calc(w-12)", height: null } };
   const common = { id: `n:${n.id}`, position: { x: n.x, y: n.y }, size: { width: n.w, height: n.h } };
   switch (n.shape) {
     case "rounded": return new shapes.standard.Rectangle({ ...common, attrs: { body: { ...body, rx: 10, ry: 10 }, label } });
@@ -64,7 +88,7 @@ function element(n) {
       label: { ...label, textWrap: { width: "calc(0.65*w)" } } } });
     case "cylinder": return new shapes.standard.Cylinder({ ...common, attrs: { body, top: { ...body }, label } });
     case "person": return new joint.shapes.paperos.Person({ ...common, attrs: { head: { stroke: ink, fill: n.fill || "#ffffff" }, body: { stroke: ink },
-      label: { text: n.text, fill: ink } } });
+      label: { text: n.text, fill: ink, fontSize: size } } });
     case "text": return new shapes.standard.Rectangle({ ...common, attrs: { body: { fill: n.fill || "transparent", stroke: "none" }, label } });
     default: return new shapes.standard.Rectangle({ ...common, attrs: { body, label } });
   }
@@ -77,6 +101,7 @@ function link(e, i) {
     id: `e:${i}`, source: { id: `n:${e.source}` }, target: { id: `n:${e.target}` },
     attrs: { line: { stroke: color, strokeWidth: 1.5, strokeDasharray: e.dashed ? "8 5" : null,
       targetMarker: e.arrow === "none" ? { type: "path", d: "" } : head, sourceMarker: e.arrow === "both" ? head : { type: "path", d: "" } } },
+    vertices: (e.via || []).map(([x, y]) => ({ x, y })), connector: { name: e.via?.length ? "smooth" : "straight" },
     labels: e.label ? [{ attrs: { text: { text: e.label, fill: color, fontSize: 15, fontFamily: FONT }, rect: { fill: "#ffffff" } } }] : [],
   });
 }
@@ -138,8 +163,8 @@ export function diagram(doc, box, changed) {
   let drawing = false;
   function draw() {
     drawing = true;
-    const ids = new Set(d.nodes.map((n) => n.id));
-    graph.resetCells([...d.nodes.map(element),
+    const ids = new Set(d.nodes.map((n) => n.id)), size = letterSize(d.nodes);
+    graph.resetCells([...d.nodes.map((n) => element(n, size)),
       ...d.edges.map((e, i) => (ids.has(e.source) && ids.has(e.target) ? link(e, i) : null)).filter(Boolean)]);
     drawing = false;
     for (const n of d.nodes) paper.findViewByModel(`n:${n.id}`)?.el.classList.toggle("unsure", n.confidence < UNSURE_BELOW);
@@ -158,6 +183,11 @@ export function diagram(doc, box, changed) {
     const n = !drawing && cell.isElement() && nodeOf(cell);
     if (!n) return;
     Object.assign(n, cell.position(), { w: cell.size().width, h: cell.size().height });
+    d.edges.forEach((e, i) => { // the curve was drawn for the old place
+      if (!e.via?.length || (e.source !== n.id && e.target !== n.id)) return;
+      e.via = [];
+      graph.getCell(`e:${i}`)?.vertices([]);
+    });
     moved = true;
   });
   addEventListener("pointerup", () => {
@@ -170,8 +200,8 @@ export function diagram(doc, box, changed) {
     if (!source || !target) return;
     const ends = { source: source.slice(2), target: target.slice(2) };
     const known = String(cell.id).startsWith("e:") ? edgeOf(cell) : null;
-    if (known) Object.assign(known, ends, { confidence: 1 });
-    else d.edges.push({ ...ends, label: "", arrow: "forward", confidence: 1, color: null, dashed: false });
+    if (known) Object.assign(known, ends, { confidence: 1, via: [] });
+    else d.edges.push({ ...ends, label: "", arrow: "forward", confidence: 1, color: null, dashed: false, via: [] });
     selected = { edge: known || d.edges.at(-1) };
     commit();
     setTimeout(draw); // not while JointJS is still handling the drop
@@ -233,7 +263,8 @@ export function diagram(doc, box, changed) {
     dashed.setAttribute("aria-pressed", String(e.dashed));
     context.append(arrow, dashed, label, sep(),
       make("label", {}, "Colour", swatches(LINES, e.color, (color) => update(e, { color }), INK)), sep(),
-      button("\u21c4", "Reverse", () => update(e, { source: e.target, target: e.source })),
+      button("\u21c4", "Reverse", () => update(e, { source: e.target, target: e.source, via: [...(e.via || [])].reverse() })),
+      ...(e.via?.length ? [button("\u2571", "Make it straight", () => update(e, { via: [] }))] : []),
       ...looksRight(e),
       button("\u{1F5D1}", "Delete arrow (Delete key)", remove));
   }
@@ -368,6 +399,16 @@ export function diagram(doc, box, changed) {
     big.title = big.ariaLabel = board.classList.contains("big") ? "Close (Esc)" : "Full screen";
     requestAnimationFrame(fit);
   }
+  // The full draw.io editor over the page. The diagram goes there and back through this browser window only.
+  function editInDrawio() {
+    openDrawio(d, (edited) => {
+      Object.assign(d, edited);
+      selected = null;
+      commit();
+      draw();
+      fit();
+    });
+  }
   const big = button("\u26f6", "Full screen", toggleBig);
 
   board.append(
@@ -375,7 +416,8 @@ export function diagram(doc, box, changed) {
     make("div", { className: "float view" },
       button("\u2212", "Zoom out", () => zoom(1 / 1.2)), zoomText, button("+", "Zoom in", () => zoom(1.2)), sep(),
       button("\u21b6", "Undo (Ctrl+Z)", () => travel(-1)), button("\u21b7", "Redo (Ctrl+Y)", () => travel(1))),
-    make("div", { className: "float corner" }, button("\u2922", "Fit to screen", fit), big),
+    make("div", { className: "float corner" }, button("\u270e draw.io", "Edit in draw.io, here", editInDrawio),
+      button("\u2922", "Fit to screen", fit), big),
     make("p", { className: "help", textContent: "Drag to move \u00b7 drag \u25cf to connect \u00b7 double-click to write" }));
 
   draw();

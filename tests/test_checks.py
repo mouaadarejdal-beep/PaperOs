@@ -94,3 +94,26 @@ def test_better_model_wins_when_totals_do_not_decide():
 def test_tables_without_totals_are_left_alone():
     assert check_totals(doc([["a", "b"], ["1", "2"], ["3", "9"]]).table) == set()
     assert check_totals(doc([["Item", "Total"], ["pen", "5"]]).table) == set()
+
+
+def test_a_shape_spelled_in_two_ways_is_not_drawn_twice():
+    from paperos.checks import _compare_diagrams
+    from paperos.model import Diagram, Edge, Node
+
+    def circles(name, shift):
+        nodes = [Node(id="a", text=name, x=100, y=50 + shift, w=100, h=60), Node(id="b", text="AI", x=400, y=80, w=80, h=60)]
+        return Diagram(width=600, height=400, nodes=nodes, edges=[Edge(source="a", target="b", arrow="none")])
+
+    seen = Document(type="diagram", diagram=circles("Data science", 0))
+    _compare_diagrams(seen, circles("Data sience", 70))
+    assert [n.text for n in seen.diagram.nodes] == ["Data science", "AI"] and len(seen.diagram.edges) == 1
+    assert seen.diagram.nodes[0].confidence < UNSURE_BELOW, "the two spellings are still pointed out"
+
+
+def test_a_plain_line_listed_from_both_ends_is_one_line():
+    from paperos.model import Diagram, Edge, Node
+
+    nodes = [Node(id="a", text="A", x=0, y=0, w=80, h=50), Node(id="b", text="B", x=200, y=0, w=80, h=50)]
+    both = lambda arrow: [Edge(source="a", target="b", arrow=arrow), Edge(source="b", target="a", arrow=arrow)]
+    assert len(Diagram(width=300, height=100, nodes=nodes, edges=both("none")).tidy().edges) == 1
+    assert len(Diagram(width=300, height=100, nodes=nodes, edges=both("forward")).tidy().edges) == 2

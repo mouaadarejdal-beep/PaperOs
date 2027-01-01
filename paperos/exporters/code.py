@@ -89,7 +89,8 @@ def tokens(code: Code) -> list[list[tuple[str, dict]]]:
     return lines[:len(code.lines)]
 
 
-def html(code: Code) -> str:
+def html(code: Code, size: float = 10, pitch: float = 0) -> str:
+    """`size` and `pitch` (from line to line) in points."""
     out = []
     for line in tokens(code):
         pieces = []
@@ -98,7 +99,7 @@ def html(code: Code) -> str:
                                            "font-weight:bold" if look["bold"] else "", "font-style:italic" if look["italic"] else ""]))
             pieces.append(f'<span style="{style}">{escape(text)}</span>' if style else escape(text))
         out.append("".join(pieces))
-    return ('<pre style="font: 10pt/1.45 Consolas, \'Courier New\', monospace; white-space: pre-wrap; background: #f6f7f9; '
+    return (f'<pre style="font: {size:.1f}pt/{pitch or size * 1.3:.1f}pt Consolas, \'Courier New\', monospace; white-space: pre-wrap; background: #f6f7f9; '
             f'border: 1px solid #dde1e6; border-radius: 4pt; padding: 8pt 10pt; color: {INK}; text-align: left">'
             + "\n".join(out) + "</pre>")
 
@@ -109,7 +110,7 @@ def to_pdf(code: Code, path: Path) -> None:
     write_pdf(html(code), path, title=f"{LANGUAGES[code.language][0]} code")
 
 
-def add_to(doc, code: Code) -> None:
+def add_to(doc, code: Code, size: float = 10, pitch: float = 0) -> None:
     """Word: one paragraph per line, in a monospaced font, with the colours of the editor."""
     from docx.shared import Pt, RGBColor
 
@@ -117,13 +118,16 @@ def add_to(doc, code: Code) -> None:
         paragraph = doc.add_paragraph()
         paragraph.paragraph_format.space_after = Pt(0)
         paragraph.paragraph_format.space_before = Pt(0)
+        if pitch:
+            paragraph.paragraph_format.line_spacing = Pt(pitch)
         for text, look in line or [("", {})]:
             run = paragraph.add_run(text)
-            run.font.name, run.font.size = "Consolas", Pt(10)
+            run.font.name, run.font.size = "Consolas", Pt(round(size * 2) / 2)
             run.bold, run.italic = look.get("bold") or None, look.get("italic") or None
             if look.get("color"):
                 run.font.color.rgb = RGBColor.from_string(look["color"][1:].upper())
-    doc.add_paragraph()
+    if not pitch:
+        doc.add_paragraph()
 
 
 def to_docx(code: Code, path: Path) -> None:

@@ -1,4 +1,8 @@
+import { isRtl } from "./direction.js";
 import { diagram } from "./board.js";
+import { math } from "./math.js";
+import { sheets } from "./sheet.js";
+import { table } from "./table.js";
 
 // One editor per document type. Each shows `doc` in `box`, writes corrections straight
 // into `doc`, and calls `changed()` afterwards. Elements with class "unsure" need a check.
@@ -8,49 +12,6 @@ function make(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children);
   return node;
-}
-
-function table(doc, box, changed) {
-  const { rows } = doc.table;
-  const grid = make("table");
-  let active = null;
-
-  function draw() {
-    grid.replaceChildren(...rows.map((row, r) => make("tr", {}, ...row.map((cell, c) => {
-      const td = make("td", { colSpan: cell.colspan, rowSpan: cell.rowspan, textContent: cell.text, contentEditable: "plaintext-only" });
-      td.classList.toggle("unsure", cell.confidence < UNSURE_BELOW);
-      td.onfocus = () => { active = r; };
-      td.onblur = () => { cell.text = td.innerText.trim(); };
-      td.oninput = () => { cell.text = td.innerText.trim(); };
-      td.onkeydown = (e) => {
-        if (e.key !== "Enter") return;
-        e.preventDefault();
-        confirm();
-        const below = grid.rows[r + 1]?.cells[c];
-        below ? below.focus() : td.blur();
-      };
-      const confirm = () => { // typing in a cell, or Enter on it, means the user checked it
-        cell.confidence = 1;
-        td.classList.remove("unsure");
-        changed();
-      };
-      td.addEventListener("input", confirm);
-      return td;
-    }))));
-  }
-
-  draw();
-  box.append(grid);
-  if (rows.some((row) => row.some((cell) => cell.colspan > 1 || cell.rowspan > 1))) return;
-  const blank = () => ({ text: "", colspan: 1, rowspan: 1, confidence: 1 });
-  const tool = (label, act) => make("button", {
-    type: "button", textContent: label,
-    onmousedown: (e) => e.preventDefault(), // keeps the cell focused
-    onclick: () => { act(); draw(); changed(); },
-  });
-  box.append(make("div", { className: "tools" },
-    tool("Add row", () => rows.splice((active ?? rows.length - 1) + 1, 0, rows[0].map(blank))),
-    tool("Delete row", () => { if (rows.length > 1) rows.splice(active ?? rows.length - 1, 1); active = null; })));
 }
 
 // Redraws the picture of the document a moment after each change.
@@ -79,35 +40,6 @@ const choice = (options, value, onchange) => {
   return select;
 };
 const small = (title, sign, onclick) => make("button", { type: "button", title, ariaLabel: title, textContent: sign, onclick });
-
-
-function math(doc, box, changed) {
-  const redraw = preview(doc, box);
-  const list = make("div", { className: "list" });
-  const draw = () => list.replaceChildren(...doc.math.equations.map((equation) => {
-    const row = make("div", {},
-      make("textarea", { value: equation.latex, rows: 2, spellcheck: false, ariaLabel: "LaTeX", oninput: (e) => {
-        equation.latex = e.target.value;
-        equation.confidence = 1;
-        row.classList.remove("unsure");
-        changed();
-        redraw();
-      } }),
-      small("Delete", "\u00d7", () => {
-        doc.math.equations = doc.math.equations.filter((x) => x !== equation);
-        draw(); changed(); redraw();
-      }));
-    row.classList.toggle("unsure", equation.confidence < UNSURE_BELOW);
-    return row;
-  }));
-  draw();
-  box.append(make("h2", { textContent: "LaTeX" }), list,
-    make("div", { className: "tools" }, make("button", { type: "button", textContent: "Add equation", onclick: () => {
-      doc.math.equations.push({ latex: "", confidence: 1 });
-      draw();
-      list.lastChild.firstChild.focus();
-    } })));
-}
 
 // "14,5" and "14.5" are the same number; "1,200" is a thousand.
 function toNumber(text) {
@@ -235,7 +167,7 @@ function text(doc, box, changed) {
   box.append(writer);
   const quill = new Quill(area, {
     theme: "snow",
-    formats: ["bold", "italic", "underline", "color", "font", "size", "header", "list", "unsure"],
+    formats: ["bold", "italic", "underline", "color", "font", "size", "header", "list", "unsure", "direction"],
     modules: { toolbar: [
       [{ font: [false, ...Object.keys(FONTS)] }, { size: [false, ...SIZES.map((s) => `${s}pt`)] }],
       ["bold", "italic", "underline", { color: [] }],
@@ -243,6 +175,15 @@ function text(doc, box, changed) {
       ["clean"]] },
   });
   quill.setContents(toDelta(doc.text.blocks), "silent");
+  const turn = () => { // Arabic lines start on the right, as soon as they are Arabic
+    let at = 0;
+    for (const line of quill.getLines()) {
+      const rtl = isRtl(line.domNode.textContent);
+      if (rtl !== line.domNode.classList.contains("ql-direction-rtl")) quill.formatLine(at, 1, "direction", rtl && "rtl", "silent");
+      at += line.length();
+    }
+  };
+  turn();
   quill.history.clear();
   quill.on("text-change", (delta, old, source) => {
     if (source === "user") { // a line the user touched counts as checked
@@ -254,6 +195,7 @@ function text(doc, box, changed) {
         if (!op.delete) at += length;
       }
     }
+    turn();
     doc.text.blocks = fromDelta(quill.getContents());
     changed();
   });
@@ -319,60 +261,45 @@ function code(doc, box, changed) {
   check();
 }
 
-const NAMES = { table: "Table", diagram: "Diagram", math: "Equations", chart: "Chart", text: "Text", code: "Code", image: "Photo" };
-const KEEP = [["reading", "Keep the reading"], ["photo", "Keep the photo"], ["both", "Keep both"]];
-
-// Cuts one region out of the photo shown next to the result (the page-th one when there are several).
-function cutOut({ x, y, w, h }, page = 0) {
-  const photo = document.querySelectorAll("#work figure img")[page] || document.querySelector("#photo"), pad = 0.02;
-  const left = Math.max(0, x - pad), top = Math.max(0, y - pad);
-  const width = Math.min(1, x + w + pad) - left, height = Math.min(1, y + h + pad) - top;
-  const canvas = make("canvas", { width: Math.ceil(width * photo.naturalWidth), height: Math.ceil(height * photo.naturalHeight) });
-  canvas.getContext("2d").drawImage(photo, -left * photo.naturalWidth, -top * photo.naturalHeight);
-  return canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
-}
+const NAMES = { table: "Table", diagram: "Diagram", math: "Equations", chart: "Chart", text: "Text", code: "Code" };
 
 // Every part keeps its own editor and its own downloads.
-function mixed(doc, box, changed, partDownloads) {
+function mixed(doc, box, tellApp, partDownloads) {
+  let page = null;
+  const changed = () => { tellApp(); page?.refresh(); };
   const sections = doc.parts.map((part) => {
     const title = make("h2");
     const content = make("div", { className: "content" });
-    const kept = make("div", { className: "kept" });
-    const showKept = () => {
-      content.hidden = part.show === "photo";
-      kept.replaceChildren(...(part.show === "reading" ? [] : [
-        ...(part.note ? [make("p", { className: "note unsure", textContent: part.note })] : []),
-        make("img", { src: `data:image/jpeg;base64,${part.picture}`, alt: "This part of your photo" })]));
-    };
-    const keep = part.type !== "image" && (part.box || part.picture) ? [choice(KEEP, part.show, (value) => {
-      part.show = value;
-      part.note = ""; // the user has compared them and decided
-      if (value !== "reading") part.picture ||= cutOut(part.box, part.page);
-      showKept();
-      changed();
-    })] : [];
-    if (keep[0]) keep[0].ariaLabel = "Keep";
     const own = partDownloads(part, () => doc.parts.indexOf(part) + 1);
     const section = make("section", { className: "part" },
-      make("div", { className: "bar" }, title, ...keep,
+      make("div", { className: "bar" }, title,
         small("Move up", "\u2191", () => move(part, -1)),
         small("Move down", "\u2193", () => move(part, 1)),
         small("Delete part", "\u00d7", () => { doc.parts = doc.parts.filter((p) => p !== part); arrange(); changed(); })),
-      kept, content,
+      content,
       ...(own.length ? [make("div", { className: "tools" }, make("span", { className: "hint", textContent: "Only this part:" }), ...own)] : []));
     editors[part.type]?.(part, content, changed);
-    showKept();
     return { part, section, title };
   });
+  const list = make("div");
+  if (doc.sheets?.length && doc.parts.some((p) => p.box)) {
+    page = sheets(doc, tellApp, NAMES);
+    page.box.addEventListener("moved", arrange);
+    page.box.addEventListener("pick", ({ detail }) => sections.find((s) => s.part === detail)?.section
+      .scrollIntoView({ behavior: "smooth", block: "center" }));
+    box.append(page.box);
+  }
+  box.append(list);
   function move(part, step) {
     const from = doc.parts.indexOf(part), to = from + step;
     if (to < 0 || to >= doc.parts.length) return;
     doc.parts.splice(to, 0, ...doc.parts.splice(from, 1));
     part.beside = false; // from now on the order counts, not the place on paper
     arrange();
+    changed();
   }
   function arrange() {
-    box.replaceChildren(...doc.parts.map((part, i) => {
+    list.replaceChildren(...doc.parts.map((part, i) => {
       const { section, title } = sections.find((s) => s.part === part);
       const photos = new Set(doc.parts.map((p) => p.page || 0)).size;
       title.textContent = `${i + 1}. ${NAMES[part.type]}${photos > 1 ? ` \u00b7 photo ${(part.page || 0) + 1}` : ""}`;

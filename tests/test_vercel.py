@@ -27,7 +27,7 @@ def test_user_browser_prints_the_pdf(page, fake_reader, monkeypatch):
     fake_reader(DOC)
     buffer = io.BytesIO()
     Image.new("RGB", (60, 30), "white").save(buffer, "PNG")
-    page.set_input_files("input[type=file]", {"name": "a.png", "mimeType": "image/png", "buffer": buffer.getvalue()})
+    page.set_input_files("#drop input", {"name": "a.png", "mimeType": "image/png", "buffer": buffer.getvalue()})
     page.wait_for_selector("button[data-format=pdf]")
     no_browser(monkeypatch)
     page.click("button[data-format=pdf]")

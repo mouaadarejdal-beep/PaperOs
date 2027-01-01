@@ -225,16 +225,6 @@ def test_mixed_page_exports_include_the_code(tmp_path):
     assert "\\begin{lstlisting}" in (tmp_path / "p.tex").read_text("utf-8")
 
 
-def test_doubtful_code_part_keeps_its_photo():
-    from paperos.regions import keep_photos
-    from PIL import Image
-
-    page = PAGE.model_copy(deep=True)
-    for line in page.parts[1].code.lines:
-        line.confidence = 0.5
-    keep_photos(page, Image.new("RGB", (400, 400), "white"))
-    assert page.parts[1].show == "both" and page.parts[1].picture
-
 # ---------------------------------------------------------------- samples
 
 
@@ -288,7 +278,7 @@ def test_browser_code_editor(page, fake_reader, tmp_path):
     shown = PY.model_copy(deep=True)
     shown.lines[2].confidence = 0.5
     fake_reader(doc(shown))
-    page.set_input_files("input[type=file]", SAMPLES / "code" / "generated-python.jpg")
+    page.set_input_files("#drop input", SAMPLES / "code" / "generated-python.jpg")
     page.wait_for_selector("#review .CodeMirror")
     expect(page.locator(".CodeMirror-linebackground.unsure")).to_have_count(1)  # drawn once the editor is visible
     expect(page.locator("#doubts")).to_have_text("1 to check")
